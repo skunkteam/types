@@ -1,5 +1,4 @@
-/** @typedef {import('ts-jest/dist/types')} */
-/** @type {import('@jest/types').Config.InitialOptions} */
+/** @type {import('jest').Config} */
 const config = {
     preset: 'ts-jest',
     testEnvironment: 'node',
@@ -18,7 +17,8 @@ const config = {
             lines: 100,
         },
     },
-    moduleNameMapper: { '^(.*)\\.js$': ['$1.js', '$1.ts'] },
+    testPathIgnorePatterns: ['/node_modules/', '/build/', '/dist/'],
+    moduleNameMapper: { '^(\\.{1,2}/.*)\\.js$': ['$1.js', '$1.ts'] },
     // Until we upgrade Jest to v30, which supports prettier v3
     prettierPath: require.resolve('prettier-2'),
 };
