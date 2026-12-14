@@ -15,6 +15,7 @@ Inspired by [io-ts](https://github.com/gcanti/io-ts), but without the functional
         -   [List of autoCast parsers](#list-of-autocast-parsers)
 -   [Nest.js integration](#nest.js-integration)
 -   [API reference](markdown/types.md)
+-   [Architecture Blueprint](#system-overview)
 
 ## Design goals:
 
@@ -758,3 +759,35 @@ export class TypeValidationPipe implements PipeTransform {
     }
 }
 ```
+
+## System Overview
+
+`@skunkteam/types` is a zero-FP-jargon runtime type-validation and parsing library that derives TypeScript static types from runtime validator objects via a shared `[designType]` symbol link (`TypeOf<T>` / `The<T>`) (`[src/interfaces.ts:TypeLink]`, `[src/interfaces.ts:TypeOf]`, `[src/symbols.ts:designType]`). Each validator is created as a callable function (and constructible type via `TypeImpl`) backed by `BaseTypeImpl` (`[src/base-type.ts:createType]`, `[src/base-type.ts:BaseTypeImpl]`, `[src/interfaces.ts:TypeImpl]`), supporting strict `'check'` validation (`check`, `assert`, `is`) and parsing `'construct'` mode (`construct`, direct invocation, `literal`, `andThen`, and Standard Schema v1 `['~standard']`) (`[src/base-type.ts:BaseTypeImpl]`, `[src/interfaces.ts:ValidationMode]`). Built-in validators (`array`, `boolean`, `object`/`partial`, `intersection`, `keyof`/`valueof`, `literal`, `number`/`int`, `record`, `string`/`pattern`, `union`, `unknown`/`unknownRecord`/`unknownArray`) compose over `BaseTypeImpl`, `BaseObjectLikeTypeImpl`, `SimpleType`, and `autoCast`/`autoCastAll`, with breadth-first human-readable and Standard Schema error reporting (`[src/types/index.ts:export *]`, `[src/simple-type.ts:SimpleType]`, `[src/autocast.ts:autoCast]`, `[src/error-reporter.ts:reportError]`, `[src/validation-error.ts:ValidationError]`).
+
+## Subdirectories & System Boundaries
+
+-   [src](./src/README.md) — Core runtime, package entrypoint (`src/index.ts`), validator base classes, autocast wrappers, Standard Schema integration, error reporter, and `ValidationError`.
+    -   [src/types](./src/types/README.md) — Built-in primitive, literal, collection, object, union, intersection, keyof/valueof, and unknown validator implementations and factories (all re-exported at package root).
+    -   [src/utils](./src/utils/README.md) — Internal collection, prototype-definition, failure, printing, stringifier, and type-guard helpers (`printKey`, `printPath`, `printValue`, `checkOneOrMore`, and `isOneOrMore` re-exported at package root).
+-   Generated documentation & API surface artifacts (non-code): [API Reference](./markdown/types.md) and [API Extractor Report](./etc/types.api.md).
+
+## Global Invariants
+
+-   **Callable & Constructible Validator Contract**: `createType` wraps validators as callable functions delegating to `type.construct(input)` while `TypeImpl` exposes both call and `new` signatures for TypeScript `emitDecoratorMetadata` compatibility, and `isType` identifies validators via `typeof value === 'function' && value instanceof BaseTypeImpl` (`[src/base-type.ts:createType]`, `[src/interfaces.ts:TypeImpl]`, `[src/type-guard.ts:isType]`).
+-   **Strict Check vs. Parsing Construct Modes**: `check`, `assert`, and `is` run with `{ mode: 'check' }` (bypassing `typeParser`), whereas `construct`, direct invocation, `literal`, `andThen`, `['~standard'].validate`, and default `validate` run with `{ mode: 'construct' }` (`[src/base-type.ts:BaseTypeImpl]`, `[src/interfaces.ts:ValidationMode]`).
+-   **Non-Short-Circuiting Object/Array/Intersection Validation & Stripping**: `InterfaceType` validates all declared fields, strips unknown keys into a new plain object in `'construct'` mode, and requires own-property presence when `strictMissingKeys` is set (`[src/types/interface.ts:InterfaceType.typeValidator]`); `ArrayType` and `IntersectionType` likewise collect all element/member failures before constructing output (`[src/types/array.ts:ArrayType.typeValidator]`, `[src/types/intersection.ts:IntersectionType.typeValidator]`).
+-   **Sequential Custom Validators & Error Conversion**: `BaseTypeImpl.validate` runs `typeParser` before `typeValidator` in `'construct'` mode, executes `customValidators` sequentially only while `result.ok` holds, and `assert`/`construct`/`literal`/`andThen` throw `ValidationError` on failure (`[src/base-type.ts:BaseTypeImpl]`, `[src/validation-error.ts:ValidationError]`).
+-   **Autocast Opt-In & Deep Propagation**: `autoCast` is a no-op if `autoCaster` is absent or `typeParser` is already configured; `autoCastAll` propagates deep autocasting recursively through `ArrayType`, `InterfaceType`, `IntersectionType`, `RecordType`, and `UnionType` (`[src/autocast.ts:autoCast]`, `[src/autocast.ts:autoCastAll]`, `[src/types/interface.ts:InterfaceType]`, `[src/types/array.ts:ArrayType]`, `[src/types/record.ts:RecordType]`, `[src/types/union.ts:UnionType]`).
+-   **Circular Reference Memoization**: Non-null objects encountered during validation are memoized per `(type, input)` in `options.visited` (`[src/base-type.ts:BaseTypeImpl]`, `[src/base-type.ts:getVisitedMap]`).
+-   **Breadth-First Error Reporting & Union Disambiguation**: `reportError` sorts failure details breadth-first, groups `'missing property'` errors first, and disambiguates union failures by basic type or disjoint `possibleDiscriminators` (`[src/error-reporter.ts:reportError]`, `[src/error-reporter.ts:unionMessage]`, `[src/types/union.ts:UnionType]`).
+
+## Global Side Effects
+
+-   **Module-Load Prototype Initialization**: Importing the package entrypoint (`src/index.ts`) evaluates `src/base-type.ts` and `src/types/*`, mutating `BaseTypeImpl.prototype`, `BaseObjectLikeTypeImpl.prototype.and`, `BaseTypeImpl.prototype.or`, and built-in type prototypes (`ArrayType`, `InterfaceType`, `IntersectionType`, `KeyofType`, `LiteralType`, `RecordType`, `UnionType`) via `define(...)` / `Object.defineProperties` (`[src/base-type.ts:BaseTypeImpl]`, `[src/types/index.ts:export *]`, `[src/utils/define.ts:define]`).
+-   **Validator Construction & Lazy Caching**: `createType`, `SimpleType.create`, `BaseTypeImpl` getters (`check`, `is`, `['~standard']`), `BaseObjectLikeTypeImpl.propsArray`, `autoCast`, and `autoCastAll` mutate wrapper prototypes/descriptors or `_instanceCache` / `_propsArray` (`[src/base-type.ts:createType]`, `[src/simple-type.ts:SimpleType.create]`, `[src/base-type.ts:BaseTypeImpl]`, `[src/autocast.ts:autoCast]`).
+-   **In-Place Argument & Detail Mutation during Validation/Reporting**: `getVisitedMap` initializes/updates `options.visited` on non-null object validation (`[src/base-type.ts:getVisitedMap]`); `reportError` (when `omitInput` is falsy), `mapFailureToStandardIssues`, and `ValidationError.fromFailure` sort `failure.details` in place (`[src/error-reporter.ts:reportError]`, `[src/error-reporter.ts:mapFailureToStandardIssues]`, `[src/validation-error.ts:ValidationError.fromFailure]`).
+-   **Console Warnings & Callback Execution**: `IntersectionType` / `intersection()` calls `console.warn(...)` on overlapping property keys with non-identical `Type` instances (`[src/types/intersection.ts:checkOverlap]`), and `ValidationError.try` / `andThen` synchronously execute caller-supplied callbacks (`[src/validation-error.ts:ValidationError.try]`, `[src/base-type.ts:BaseTypeImpl]`).
+
+## System Verification
+
+-   Run: `npm test`
