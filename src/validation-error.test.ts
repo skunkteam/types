@@ -45,6 +45,32 @@ describe(ValidationError, () => {
             expect(err).toBeInstanceOf(Error);
             expect(err.name).toBe('ValidationError');
             expect(err.constructor).toBe(ValidationError);
+            expect('parserInput' in err).toBeFalse();
+        });
+
+        test('preserves parserInput only when present on failure', () => {
+            const withParserInput: Failure = {
+                ok: false,
+                type,
+                input: { a: 1 },
+                parserInput: 'raw input',
+                details: [{ type, input: 1, path: ['a'], kind: 'custom message', message: 'bad a' }],
+            };
+            const err = ValidationError.fromFailure(withParserInput);
+            expect('parserInput' in err).toBeTrue();
+            expect(err.parserInput).toBe('raw input');
+            expect(err.message).toContain('(got: { a: 1 }, parsed from: "raw input")');
+
+            const withUndefinedParserInput: Failure = {
+                ok: false,
+                type,
+                input: { a: 1 },
+                parserInput: undefined,
+                details: [{ type, input: 1, path: ['a'], kind: 'custom message', message: 'bad a' }],
+            };
+            const errUndefined = ValidationError.fromFailure(withUndefinedParserInput);
+            expect('parserInput' in errUndefined).toBeTrue();
+            expect(errUndefined.parserInput).toBeUndefined();
         });
     });
 
@@ -79,6 +105,42 @@ describe(ValidationError, () => {
                 throw 'the message';
             });
             expect(result).toEqual({ input, type, ok: false, details: [{ kind: 'custom message', input, message: 'the message', type }] });
+        });
+
+        test('throw Object.create(null) or unprintable error safely', () => {
+            const nullProtoNoMsg = Object.create(null) as Record<string, unknown>;
+            expect(
+                ValidationError.try({ type, input }, () => {
+                    throw nullProtoNoMsg;
+                }),
+            ).toEqual({ input, type, ok: false, details: [{ kind: 'custom message', input, message: 'unknown error', type }] });
+
+            const nullProtoWithMsg = Object.assign(Object.create(null) as Record<string, unknown>, { message: 'null proto msg' });
+            expect(
+                ValidationError.try({ type, input }, () => {
+                    throw nullProtoWithMsg;
+                }),
+            ).toEqual({ input, type, ok: false, details: [{ kind: 'custom message', input, message: 'null proto msg', type }] });
+
+            expect(
+                ValidationError.try({ type, input }, () => {
+                    throw {
+                        toString() {
+                            throw new Error('toString failed');
+                        },
+                    };
+                }),
+            ).toEqual({ input, type, ok: false, details: [{ kind: 'custom message', input, message: 'unknown error', type }] });
+
+            expect(
+                ValidationError.try({ type, input }, () => {
+                    throw {
+                        get message(): string {
+                            throw new Error('getter failed');
+                        },
+                    };
+                }),
+            ).toEqual({ input, type, ok: false, details: [{ kind: 'custom message', input, message: 'unknown error', type }] });
         });
     });
 });

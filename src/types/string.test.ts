@@ -116,3 +116,19 @@ testTypeImpl({
 test('no autoCastAll', () => {
     expect(autoCastAll(string)).toBe(autoCast(string));
 });
+
+test('stateful global and sticky regex patterns reset lastIndex', () => {
+    const GlobalPattern = pattern('GlobalPattern', /^a+$/g);
+    const StickyPattern = pattern('StickyPattern', /a+/y);
+    for (let i = 0; i < 4; i++) {
+        expect(GlobalPattern.is('aa')).toBeTrue();
+        expect(StickyPattern.is('aa')).toBeTrue();
+    }
+    expect(GlobalPattern.is('bb')).toBeFalse();
+});
+
+test('frozen non-stateful regex pattern works without mutating lastIndex', () => {
+    const FrozenPattern = pattern('FrozenPattern', Object.freeze(/^[a-z]+$/));
+    expect(FrozenPattern.is('abc')).toBeTrue();
+    expect(FrozenPattern.is('123')).toBeFalse();
+});

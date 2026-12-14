@@ -2,15 +2,30 @@
     "name": "@skunkteam/types",
     "version": "0.0.0-development",
     "description": "Runtime type-validation with TypeScript support",
+    "type": "commonjs",
     "main": "dist/index.js",
     "module": "dist/index.mjs",
+    "types": "dist/index.d.ts",
     "exports": {
         ".": {
-            "require": "./dist/index.js",
-            "default": "./dist/index.mjs"
-        }
+            "import": {
+                "types": "./dist/index.d.mts",
+                "default": "./dist/index.mjs"
+            },
+            "require": {
+                "types": "./dist/index.d.ts",
+                "default": "./dist/index.js"
+            },
+            "default": {
+                "types": "./dist/index.d.mts",
+                "default": "./dist/index.mjs"
+            }
+        },
+        "./package.json": "./package.json"
     },
-    "types": "dist/index.d.ts",
+    "files": [
+        "dist"
+    ],
     "scripts": {
         "build": "npm-run-all clean tsc test lint bundle",
         "clean": "rm -rf build dist temp coverage && tsc --build --clean",
@@ -18,12 +33,14 @@
         "test": "jest",
         "lint": "eslint . --ext .ts --max-warnings 0",
         "bundle": "tsup",
+        "prepack": "npm run bundle",
         "pr": "npm-run-all api format",
         "api": "npm-run-all api:*",
         "api:extract": "api-extractor run --local --verbose --typescript-compiler-folder=node_modules/typescript",
-        "api:document": "api-documenter markdown --input-folder temp",
+        "api:document": "rm -rf markdown && api-documenter markdown --input-folder temp",
         "api:prettier": "prettier -w markdown",
-        "format": "prettier -w src README.md"
+        "format": "prettier -w src README.md",
+        "format:check": "prettier --check src README.md"
     },
     "repository": {
         "type": "git",
@@ -43,6 +60,7 @@
     "devDependencies": {
         "@microsoft/api-documenter": "^7.23.4",
         "@microsoft/api-extractor": "^7.37.1",
+        "@types/big.js": "^6.2.0",
         "@types/eslint": "^8.44.3",
         "@types/jest": "^29.5.5",
         "@types/node": "^20.7.0",
@@ -50,7 +68,6 @@
         "@typescript-eslint/parser": "^6.7.3",
         "eslint": "^8.50.0",
         "eslint-config-prettier": "^9.0.0",
-        "eslint-plugin-import": "^2.28.1",
         "expect-type": "^1.1.0",
         "jest": "^29.7.0",
         "jest-extended": "^4.0.1",
@@ -65,8 +82,6 @@
     },
     "dependencies": {
         "@standard-schema/spec": "^1.0.0",
-        "@types/big.js": "^6.2.0",
-        "big.js": "^6.2.1",
-        "tslib": "^2.6.2"
+        "big.js": "^6.2.1"
     }
 }

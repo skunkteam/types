@@ -1,7 +1,7 @@
 import { BaseTypeImpl, createType } from '../base-type';
 import type { BasicType, LiteralValue, Result, TypeImpl, Visitor } from '../interfaces';
 import { autoCastFailure } from '../symbols';
-import { basicType, defaultStringify, define, printValue } from '../utils';
+import { basicType, coerceToString, defaultStringify, define, printValue } from '../utils';
 import { booleanAutoCaster } from './boolean';
 import { numberAutoCaster } from './number';
 
@@ -49,7 +49,7 @@ export class LiteralType<ResultType extends LiteralValue> extends BaseTypeImpl<R
 define(LiteralType, 'autoCaster', function (this: LiteralType<LiteralValue>, input: unknown) {
     switch (this.basicType) {
         case 'string':
-            return String(input);
+            return coerceToString(input);
         case 'number':
             return numberAutoCaster(input);
         case 'boolean':

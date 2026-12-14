@@ -1,4 +1,5 @@
 import type { BasicType, PropertyInfo } from '../interfaces';
+import { hasOwnProperty } from './type-utils';
 
 /**
  * Default stringifier for all primitive values.
@@ -67,6 +68,7 @@ export function interfaceStringify(propsArray: ReadonlyArray<[string, PropertyIn
         '{' +
         propsArray
             .map(([key, { type }]) => {
+                if (!hasOwnProperty(value, key)) return;
                 const propValue = value[key];
                 if (propValue === undefined) return;
                 const propString = type.maybeStringify(propValue);

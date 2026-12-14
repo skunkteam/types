@@ -1,4 +1,8 @@
-import { NEEDS_ESCAPE, defaultStringify, stringStringify } from './stringifiers';
+import type { PropertyInfo } from '../interfaces';
+import { object, partial } from '../types/interface';
+import { string } from '../types/string';
+import { unknown } from '../types/unknown';
+import { NEEDS_ESCAPE, defaultStringify, interfaceStringify, stringStringify } from './stringifiers';
 
 describe(stringStringify, () => {
     test('NEEDS_ESCAPE', () => {
@@ -66,5 +70,18 @@ describe(defaultStringify, () => {
         } else {
             expect(defaultStringify(type, value, 'MyTypeName')).toBe(expected);
         }
+    });
+});
+
+describe(interfaceStringify, () => {
+    test('ignores inherited and Object.prototype properties', () => {
+        const propsArray: ReadonlyArray<[string, PropertyInfo]> = [
+            ['toString', { optional: true, type: unknown }],
+            ['a', { optional: true, type: string }],
+        ];
+        expect(interfaceStringify(propsArray, {})).toBe('{}');
+        expect(interfaceStringify(propsArray, Object.create({ a: 'inherited' }) as Record<string, unknown>)).toBe('{}');
+        expect(partial({ toString: unknown }).stringify({})).toBe('{}');
+        expect(object({ a: string }).stringify({ a: 'ok' })).toBe('{"a":"ok"}');
     });
 });

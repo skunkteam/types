@@ -97,3 +97,19 @@ describe(valueof, () => {
         expect(FromStringEnum.translate('dos')).toBe('Two');
     });
 });
+
+test('autoCast keyof rejects nullish, symbol, and uncoercible objects', () => {
+    const AutoKeys = autoCast(keyof({ null: 1, undefined: 2, ok: 3 }));
+    expect(AutoKeys('ok')).toBe('ok');
+    expect(() => AutoKeys(null)).toThrow('could not autocast value: null');
+    expect(() => AutoKeys(undefined)).toThrow('could not autocast value: undefined');
+    expect(() => AutoKeys(Symbol('ok'))).toThrow('could not autocast value: [Symbol: ok]');
+    expect(() => AutoKeys(Object.create(null))).toThrow('could not autocast value: {}');
+    expect(() =>
+        AutoKeys({
+            toString() {
+                throw new Error('boom');
+            },
+        }),
+    ).toThrow('could not autocast value: [unprintable]');
+});

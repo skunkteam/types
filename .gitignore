@@ -5,3 +5,6 @@
 /build
 
 *.tsbuildinfo
+*.tgz
+.DS_Store
+.env*

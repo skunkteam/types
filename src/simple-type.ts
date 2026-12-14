@@ -1,5 +1,6 @@
 import { BaseTypeImpl, createType } from './base-type';
 import type { BasicType, Result, Type, ValidationOptions, ValidationResult, Visitor } from './interfaces';
+import { ValidationError } from './validation-error';
 
 export type SimpleAcceptVisitor<ResultType, TypeConfig> = <R>(type: SimpleType<ResultType, TypeConfig>, visitor: Visitor<R>) => R;
 
@@ -77,7 +78,8 @@ export class SimpleType<ResultType, TypeConfig> extends BaseTypeImpl<ResultType,
 
     /** {@inheritdoc BaseTypeImpl.typeValidator} */
     protected typeValidator(input: unknown, options: ValidationOptions): Result<ResultType> {
-        return this.createResult(input, input, this.simpleValidator(input, options, this));
+        const tryResult = ValidationError.try({ type: this, input }, () => this.simpleValidator(input, options, this));
+        return tryResult.ok ? this.createResult(input, input, tryResult.value) : tryResult;
     }
 
     /** {@inheritdoc BaseTypeImpl.accept} */

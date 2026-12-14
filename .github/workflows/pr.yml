@@ -5,21 +5,108 @@ on:
             - main
             - next
 
+concurrency:
+    group: '${{ github.workflow }}-${{ github.ref }}'
+    cancel-in-progress: true
+
 permissions:
     contents: read
 
 jobs:
     build-docs:
         runs-on: ubuntu-latest
+        timeout-minutes: 10
+        strategy:
+            matrix:
+                node-version: ['20.x', '22.x']
         steps:
-            - uses: actions/checkout@v4
-            - uses: actions/setup-node@v4
+            - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
               with:
-                  node-version: '20.x'
+                  persist-credentials: false
+            - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+              with:
+                  node-version: ${{ matrix.node-version }}
+                  cache: 'npm'
             - run: npm ci
             - run: npm run build
+            - name: Smoke test packed tarball (CJS, ESM, and TypeScript declarations)
+              run: |
+                  SMOKE_DIR="$RUNNER_TEMP/smoke"
+                  rm -rf "$SMOKE_DIR"
+                  mkdir -p "$SMOKE_DIR"
+                  npm pack --pack-destination "$SMOKE_DIR"
+                  TARBALL_PATH=("$SMOKE_DIR"/*.tgz)
+                  tar -tf "${TARBALL_PATH[0]}"
+                  TSC="$PWD/node_modules/.bin/tsc"
+                  cd "$SMOKE_DIR"
+                  npm install --no-save "${TARBALL_PATH[0]}"
+                  node -e "const t = require('@skunkteam/types'); if (!t.string.is('ok') || !t.number.withConfig('m', { multipleOf: 0.1 }).is(0.3) || t.number.withConfig('m', { multipleOf: 0.1 }).is(0.35)) process.exit(1);"
+                  node --input-type=module -e "import { string, number } from '@skunkteam/types'; if (!string.is('ok') || !number.withConfig('m', { multipleOf: 0.1 }).is(0.3) || number.withConfig('m', { multipleOf: 0.1 }).is(0.35)) process.exit(1);"
+                  cat <<'EOF' > smoke.mts
+                  import { number, object, string, ValidationError, type The } from '@skunkteam/types';
+                  const User = object({ name: string, score: number.withConfig('m', { multipleOf: 0.1 }) });
+                  type User = The<typeof User>;
+                  const u: User = User({ name: 'Ada', score: 0.3 });
+                  void ValidationError.try({ type: string, input: u }, () => 'ok');
+                  export const getParserInput = (err: ValidationError): unknown => err.parserInput;
+                  EOF
+                  cat <<'EOF' > smoke.cts
+                  import types = require('@skunkteam/types');
+                  import { number, object, string, ValidationError, type The } from '@skunkteam/types';
+                  const User = object({ name: string, score: number.withConfig('m', { multipleOf: 0.1 }) });
+                  type User = The<typeof User>;
+                  const u: User = User({ name: 'Ada', score: 0.3 });
+                  void types.ValidationError.try({ type: string, input: u }, () => 'ok');
+                  export const getParserInput = (err: ValidationError): unknown => err.parserInput;
+                  EOF
+                  cp smoke.mts smoke.ts
+                  cat <<'EOF' > tsconfig.nodenext.json
+                  {
+                      "compilerOptions": {
+                          "target": "es2022",
+                          "strict": true,
+                          "noEmit": true,
+                          "module": "nodenext",
+                          "moduleResolution": "nodenext",
+                          "types": []
+                      },
+                      "files": ["smoke.mts", "smoke.cts"]
+                  }
+                  EOF
+                  cat <<'EOF' > tsconfig.bundler.json
+                  {
+                      "compilerOptions": {
+                          "target": "es2022",
+                          "strict": true,
+                          "noEmit": true,
+                          "module": "esnext",
+                          "moduleResolution": "bundler",
+                          "types": []
+                      },
+                      "files": ["smoke.ts"]
+                  }
+                  EOF
+                  cat <<'EOF' > tsconfig.node.json
+                  {
+                      "compilerOptions": {
+                          "target": "es2022",
+                          "strict": true,
+                          "noEmit": true,
+                          "module": "commonjs",
+                          "moduleResolution": "node",
+                          "types": []
+                      },
+                      "files": ["smoke.ts"]
+                  }
+                  EOF
+                  "$TSC" -p tsconfig.nodenext.json
+                  "$TSC" -p tsconfig.bundler.json
+                  "$TSC" -p tsconfig.node.json
             - run: npm run pr
             - name: Check no changes
               run: |
-                  git status -s
-                  [[ -z $(git status -s) ]]
+                  if [[ -n $(git status -s) ]]; then
+                      git status -s
+                      git --no-pager diff
+                      exit 1
+                  fi

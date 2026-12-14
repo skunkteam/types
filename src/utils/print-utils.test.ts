@@ -30,6 +30,32 @@ describe(printValue, () => {
         expect(printValue(input)).toBe(normal);
         expect(printValue(input, 2)).toBe(verySmall || normal);
     });
+
+    test('prints shared DAG references without false [circular]', () => {
+        const shared = { a: 1 };
+        expect(printValue([shared, shared])).toBe('[{ a: 1 }, { a: 1 }]');
+        expect(printValue({ x: shared, y: shared })).toBe('{ x: { a: 1 }, y: { a: 1 } }');
+    });
+
+    test('handles null-prototype and throwing objects safely', () => {
+        const nullProto = Object.assign(Object.create(null) as Record<string, unknown>, { a: 1 });
+        expect(printValue(Object.create(null))).toBe('{}');
+        expect(printValue(nullProto)).toBe('{ a: 1 }');
+        expect(
+            printValue({
+                toString() {
+                    throw new Error('boom');
+                },
+            }),
+        ).toBe('[unprintable]');
+        expect(
+            printValue({
+                get bad() {
+                    throw new Error('boom');
+                },
+            }),
+        ).toBe('[unprintable]');
+    });
 });
 
 describe(bracketsIfNeeded, () => {
@@ -78,15 +104,19 @@ describe(bracketsIfNeeded, () => {
     });
 
     test.each`
-        input          | output
-        ${'a'}         | ${'a'}
-        ${'a b'}       | ${'(a b)'}
-        ${'a & b'}     | ${'a & b'}
-        ${'a | b'}     | ${'a | b'}
-        ${'a & b | c'} | ${'a & b | c'}
-        ${'a |& b'}    | ${'(a |& b)'}
-        ${'a | & b'}   | ${'(a | & b)'}
-    `('bracketsIfNeeded($input, "|") => $output', ({ input, output }) => {
+        input                       | output
+        ${'a'}                      | ${'a'}
+        ${'a b'}                    | ${'(a b)'}
+        ${'a & b'}                  | ${'a & b'}
+        ${'a | b'}                  | ${'a | b'}
+        ${'a & b | c'}              | ${'a & b | c'}
+        ${'a |& b'}                 | ${'(a |& b)'}
+        ${'a | & b'}                | ${'(a | & b)'}
+        ${'Array<string> | number'} | ${'Array<string> | number'}
+        ${'{ a: string } & MyType'} | ${'{ a: string } & MyType'}
+        ${'"a" | "b"'}              | ${'"a" | "b"'}
+        ${'Array<string> number'}   | ${'(Array<string> number)'}
+    `('bracketsIfNeeded($input, "|", "&") => $output', ({ input, output }) => {
         expect(bracketsIfNeeded(input, '|', '&')).toBe(output);
     });
 });

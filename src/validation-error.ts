@@ -15,7 +15,7 @@ export class ValidationError extends Error implements Failure {
      * @param failure - the failure to throw
      */
     static fromFailure(failure: Failure): ValidationError {
-        return new ValidationError(reportError(failure), failure.type, failure.input, failure.details);
+        return new ValidationError(reportError(failure), failure);
     }
 
     /**
@@ -32,20 +32,40 @@ export class ValidationError extends Error implements Failure {
                 const { ok, details } = error;
                 return { ok, details, type, input };
             }
-            const message = String(typeof error === 'object' && error && 'message' in error ? error.message : error);
+            const message = safeErrorMessage(error);
             return { ok: false, type, input, details: [{ kind: 'custom message', message, type, input }] };
         }
     }
 
     override readonly name = 'ValidationError';
     readonly ok = false;
+    readonly type: BaseTypeImpl<unknown>;
+    readonly input: unknown;
+    readonly details: OneOrMore<FailureDetails>;
+    /**
+     * The original input value to the parser, if applicable.
+     *
+     * @remarks
+     * Note that a parser is applied first, yielding the input to the validator, which is then validated. So this is, when present, the
+     * real user input.
+     */
+    readonly parserInput?: unknown;
 
-    private constructor(
-        message: string,
-        readonly type: BaseTypeImpl<unknown>,
-        readonly input: unknown,
-        readonly details: OneOrMore<FailureDetails>,
-    ) {
+    private constructor(message: string, failure: Failure) {
         super(message);
+        this.type = failure.type;
+        this.input = failure.input;
+        this.details = failure.details;
+        if ('parserInput' in failure) {
+            this.parserInput = failure.parserInput;
+        }
+    }
+}
+
+function safeErrorMessage(error: unknown): string {
+    try {
+        return String(typeof error === 'object' && error && 'message' in error ? error.message : error);
+    } catch {
+        return 'unknown error';
     }
 }

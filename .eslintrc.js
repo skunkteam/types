@@ -6,7 +6,7 @@ const config = {
         tsconfigRootDir: __dirname,
         project: ['./tsconfig.lib.json', './tsconfig.test.json'],
     },
-    plugins: ['@typescript-eslint', 'import'],
+    plugins: ['@typescript-eslint'],
     extends: ['eslint:recommended', 'plugin:@typescript-eslint/strict-type-checked', 'prettier'],
     rules: {
         'no-fallthrough': 'off', // checked by TS compiler

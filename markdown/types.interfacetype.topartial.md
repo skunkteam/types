@@ -21,3 +21,7 @@ toPartial(name?: string): PartialType<Props>;
 **Returns:**
 
 [PartialType](./types.partialtype.md)<!-- -->&lt;Props&gt;
+
+## Remarks
+
+Any options such as `strictMissingKeys` and names (prefixed with `Partial<...>` unless a custom name is provided) are inherited by this new type, while custom parsers and validators are dropped.

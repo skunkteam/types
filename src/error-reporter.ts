@@ -1,6 +1,6 @@
 import type { StandardSchemaV1 } from '@standard-schema/spec';
 import type { BaseObjectLikeTypeImpl, BaseTypeImpl } from './base-type';
-import type { BasicType, Failure, FailureDetails, OneOrMore, ValidationDetails } from './interfaces';
+import type { BasicType, Failure, FailureDetails, LiteralValue, OneOrMore, ValidationDetails } from './interfaces';
 import { an, basicType, castArray, checkOneOrMore, humanList, isSingle, plural, printKey, printPath, printValue, remove } from './utils';
 
 const BULLETS = ['-', '•', '‣', '◦'];
@@ -13,9 +13,10 @@ const DEFAULT_BULLET = '*';
  */
 export function reportError(root: Failure, level = -1, omitInput?: boolean): string {
     const childLevel = level + 1;
-    const details = omitInput ? checkOneOrMore(root.details.map(d => (!d.path ? { ...d, omitInput: true } : d))) : root.details;
-    // Make sure we get errors breadth first:
-    details.sort(detailSorter);
+    // Make sure we get errors breadth first without mutating `root.details`:
+    const details = checkOneOrMore(
+        (omitInput ? root.details.map(d => (!d.path ? { ...d, omitInput: true } : d)) : [...root.details]).sort(detailSorter),
+    );
 
     if (details.length === 1 && !('parserInput' in root)) {
         const [detail] = details;
@@ -29,26 +30,31 @@ export function reportError(root: Failure, level = -1, omitInput?: boolean): str
     }
 
     let msg = `errors in [${root.type.name}]:`;
-    'parserInput' in root && (msg += reportInput(root, childLevel));
+    !omitInput && 'parserInput' in root && (msg += reportInput(root, childLevel));
     return msg + reportDetails(details, childLevel);
 }
 
 /** Maps the top-level failure details to individual issues in the StandardSchema format. */
 export function mapFailureToStandardIssues(root: Failure): readonly StandardSchemaV1.Issue[] {
-    return root.details.sort(detailSorter).map(detail => ({ message: detailMessage(detail, 0), path: detail.path }));
+    return [...root.details].sort(detailSorter).map(detail => ({ message: detailMessage(detail, 0), path: detail.path }));
 }
 
 function reportDetails(details: FailureDetails[], level: number) {
-    const missingProps: Record<string, OneOrMore<FailureDetails & { kind: 'missing property' }>> = {};
+    const missingProps = new Map<string, OneOrMore<FailureDetails & { kind: 'missing property' }>>();
     for (const detail of details) {
         if (detail.kind === 'missing property') {
             const path = detail.path ? printPath(detail.path) : '';
-            missingProps[path]?.push(detail) || (missingProps[path] = [detail]);
+            const existing = missingProps.get(path);
+            if (existing) {
+                existing.push(detail);
+            } else {
+                missingProps.set(path, [detail]);
+            }
         }
     }
     const bullet = newBullet(level);
     let msg = '';
-    for (const [path, missingPropDetails] of Object.entries(missingProps)) {
+    for (const [path, missingPropDetails] of missingProps) {
         msg += `${bullet} `;
         if (path) {
             msg += `at <${path}>: `;
@@ -92,7 +98,7 @@ function detailMessage(detail: FailureDetails, level: number): string {
             return missingPropertyMessage([detail]);
         case 'invalid key': {
             const msg: string = isSingle(detail.failure.details)
-                ? detailMessage(detail.failure.details[0], level + 1)
+                ? detailMessageWithContext(detail.failure.details[0], level + 1)
                 : reportDetails(detail.failure.details, level + 1);
             return `key <${printKey(detail.property)}> is invalid: ${msg}`;
         }
@@ -270,11 +276,7 @@ function unionMessage(detail: FailureDetails & { kind: 'union' }, level: number)
     if (!remainingFailures.length) {
         // only mismatched discriminators left
         for (const mismatch of mismatchedDiscriminators) {
-            const requiredValues = humanList(
-                castArray(mismatch.detail.kind === 'invalid literal' ? mismatch.detail.expected : mismatch.detail.expectedValue),
-                'or',
-                printValue,
-            );
+            const requiredValues = humanList(getRequiredDiscriminatorValues(mismatch.detail), 'or', printValue);
             messages.push(
                 `[${mismatch.type.name}] requires <${printPath(mismatch.path)}> to be ${requiredValues}${maybePrintInputValue(
                     mismatch.detail,
@@ -315,7 +317,11 @@ function unionMessage(detail: FailureDetails & { kind: 'union' }, level: number)
             [details] = details;
         }
         if (context) {
-            details = Array.isArray(details) ? details.map(d => ({ ...d, context })) : { ...details, context };
+            const addContext = (d: FailureDetails): FailureDetails => ({
+                ...d,
+                context: d.context ? `${context} (${d.context})` : context,
+            });
+            details = Array.isArray(details) ? details.map(addContext) : addContext(details);
         }
         return (
             (Array.isArray(details) ? reportDetails(details, level + 1) : detailMessageWithContext(details, level + 1)) + printMessages()
@@ -341,11 +347,28 @@ function hasDiscriminatorMismatch(fail: Failure) {
 
 function isDiscriminatorMismatchForType(type: BaseTypeImpl<unknown> | BaseObjectLikeTypeImpl<unknown>) {
     const possibleDiscriminatorPaths = 'possibleDiscriminators' in type && type.possibleDiscriminators.map(d => printPath(d.path));
-    return (detail: FailureDetails): detail is FailureDetails & { path: PropertyKey[]; kind: 'invalid literal' | 'invalid basic type' } =>
+    return (
+        detail: FailureDetails,
+    ): detail is FailureDetails & { path: PropertyKey[]; kind: 'invalid literal' | 'invalid basic type' | 'union' } =>
         !!possibleDiscriminatorPaths &&
         !!detail.path?.length &&
-        (detail.kind === 'invalid literal' || (detail.kind === 'invalid basic type' && 'expectedValue' in detail)) &&
+        (detail.kind === 'invalid literal' ||
+            (detail.kind === 'invalid basic type' && ('expectedValue' in detail || !!detail.type.enumerableLiteralDomain)) ||
+            (detail.kind === 'union' && !!detail.type.enumerableLiteralDomain)) &&
         possibleDiscriminatorPaths.includes(printPath(detail.path));
+}
+
+function getRequiredDiscriminatorValues(
+    detail: FailureDetails & { kind: 'invalid literal' | 'invalid basic type' | 'union' },
+): LiteralValue[] {
+    if (detail.kind === 'invalid literal') {
+        return Array.isArray(detail.expected) ? detail.expected : [detail.expected];
+    }
+    if (detail.kind === 'invalid basic type' && 'expectedValue' in detail) {
+        return [detail.expectedValue];
+    }
+    // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- guaranteed by isDiscriminatorMismatchForType
+    return [...detail.type.enumerableLiteralDomain!];
 }
 
 function hasKind<K extends FailureDetails['kind']>(kind: K) {

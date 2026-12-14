@@ -2,7 +2,9 @@ import { autoCast } from './autocast';
 import type { The } from './interfaces';
 import { SimpleType } from './simple-type';
 import { createExample } from './testutils';
+import { unknown } from './types';
 import { object } from './types/interface';
+import { ValidationError } from './validation-error';
 
 describe(SimpleType, () => {
     test('create simple types with ease', () => {
@@ -57,5 +59,27 @@ describe(SimpleType, () => {
         const NestedBuffer = object({ buffer: BufferTypeWithStringify });
         const value: NestedBuffer = { buffer };
         expect(NestedBuffer.stringify(value)).toBe('{"buffer":"some text"}');
+    });
+
+    test('catches errors thrown by simpleValidator cleanly', () => {
+        const ThrowingSimple = SimpleType.create<string>('ThrowingSimple', 'string', v => {
+            if (v === 'validation-error') {
+                throw ValidationError.fromFailure({
+                    ok: false,
+                    type: unknown,
+                    input: v,
+                    details: [{ kind: 'custom message', message: 'custom validation error', type: unknown, input: v }],
+                });
+            }
+            throw new Error('validator exploded');
+        });
+
+        expect(ThrowingSimple.validate('x').ok).toBeFalse();
+        expect(ThrowingSimple['~standard'].validate('x')).toEqual({ issues: [{ message: 'validator exploded, got: "x"' }] });
+        expect(() => ThrowingSimple('x')).toThrow('error in [ThrowingSimple]: validator exploded, got: "x"');
+
+        expect(() => ThrowingSimple('validation-error')).toThrow(
+            'error in [ThrowingSimple]: custom validation error, got: "validation-error"',
+        );
     });
 });

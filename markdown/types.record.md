@@ -4,7 +4,7 @@
 
 ## record() function
 
-Note: record has strict validation by default, while type does not have strict validation, both are strict in construction though. TODO: document
+Create a type-validator for dictionary / record objects whose keys conform to `keyType` and values conform to `valueType`<!-- -->.
 
 **Signature:**
 
@@ -18,10 +18,14 @@ declare function record<KeyType extends number | string, ValueType>(
 
 ## Parameters
 
-| Parameter | Type                                                                                                                                                                                                                                                                                                                                                                   | Description |
-| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
-| args      | \[name: string, keyType: [BaseTypeImpl](./types.basetypeimpl.md)<!-- -->&lt;KeyType&gt;, valueType: [BaseTypeImpl](./types.basetypeimpl.md)<!-- -->&lt;ValueType&gt;, strict?: boolean\] \| \[keyType: [BaseTypeImpl](./types.basetypeimpl.md)<!-- -->&lt;KeyType&gt;, valueType: [BaseTypeImpl](./types.basetypeimpl.md)<!-- -->&lt;ValueType&gt;, strict?: boolean\] |             |
+| Parameter | Type                                                                                                                                                                                                                                                                                                                                                                   | Description                                                                                                |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| args      | \[name: string, keyType: [BaseTypeImpl](./types.basetypeimpl.md)<!-- -->&lt;KeyType&gt;, valueType: [BaseTypeImpl](./types.basetypeimpl.md)<!-- -->&lt;ValueType&gt;, strict?: boolean\] \| \[keyType: [BaseTypeImpl](./types.basetypeimpl.md)<!-- -->&lt;KeyType&gt;, valueType: [BaseTypeImpl](./types.basetypeimpl.md)<!-- -->&lt;ValueType&gt;, strict?: boolean\] | optional name, key type, value type, and optional <code>strict</code> flag (defaults to <code>true</code>) |
 
 **Returns:**
 
 [TypeImpl](./types.typeimpl.md)<!-- -->&lt;[RecordType](./types.recordtype.md)<!-- -->&lt;[BaseTypeImpl](./types.basetypeimpl.md)<!-- -->&lt;KeyType&gt;, KeyType, [BaseTypeImpl](./types.basetypeimpl.md)<!-- -->&lt;ValueType&gt;, ValueType&gt;&gt;
+
+## Remarks
+
+Unlike [object()](./types.object.md)<!-- -->, `record` validates all keys strictly by default (`strict = true`<!-- -->), rejecting objects that contain keys not matching `keyType`<!-- -->. When `strict` is `false`<!-- -->, invalid keys are ignored during validation and omitted in `'construct'` mode (and during serialization), while still requiring every key in `keyType.enumerableLiteralDomain` (if defined) to be present. Numeric key types (`basicType === 'number'`<!-- -->) are automatically wrapped to validate stringified numeric keys.

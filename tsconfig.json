@@ -8,7 +8,6 @@
         "sourceMap": true,
         "outDir": "build",
         "rootDir": "src",
-        "importHelpers": true,
         "strict": true,
         "noUnusedLocals": true,
         "noUnusedParameters": true,
@@ -21,7 +20,6 @@
         "pretty": true,
         "composite": true,
         "verbatimModuleSyntax": true,
-        "extendedDiagnostics": true,
         "useDefineForClassFields": false
     },
     "include": [],

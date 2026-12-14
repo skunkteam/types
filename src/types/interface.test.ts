@@ -4,11 +4,12 @@ import type { OneOrMore, The } from '../interfaces';
 import { defaultUsualSuspects, stripped, testTypeImpl } from '../testutils';
 import { boolean } from './boolean';
 import { InterfacePickOptions, InterfaceType, object, partial } from './interface';
-import { undefinedType } from './literal';
+import { literal, undefinedType } from './literal';
 import { number } from './number';
 import { string } from './string';
 import './union';
 import { unknown, unknownRecord } from './unknown';
+import { hasOwnProperty } from '../utils';
 
 testTypeImpl({
     name: '{ force?: boolean }',
@@ -391,5 +392,95 @@ describe('checkOnly', () => {
 
         expect(() => RegularType(wrongObj)).toThrow();
         expect(autoCastAll(RegularType)(wrongObj)).toEqual(correctObj);
+    });
+});
+
+describe('prototype, inherited property, and metadata safety', () => {
+    test('__proto__ property from JSON.parse does not pollute prototype', () => {
+        const Schema = object({ ['__proto__']: object({ admin: boolean }), a: string });
+        const payload = JSON.parse('{"a":"ok","__proto__":{"admin":true}}') as Record<string, unknown>;
+        const result = Schema(payload);
+
+        expect(Object.getPrototypeOf(result)).toBe(Object.prototype);
+        expect(hasOwnProperty(result, '__proto__')).toBeTrue();
+        expect('admin' in result).toBeFalse();
+        expect(result['__proto__']).toEqual({ admin: true });
+
+        const picked = Schema.pick(['__proto__'])(payload);
+        expect(Object.getPrototypeOf(picked)).toBe(Object.prototype);
+        expect(hasOwnProperty(picked, '__proto__')).toBeTrue();
+
+        const autoCastSchema = autoCastAll(object({ ['__proto__']: object({ admin: boolean }), a: string }));
+        const autoCastResult = autoCastSchema(JSON.parse('{"a":123,"__proto__":{"admin":"true"}}'));
+        expect(Object.getPrototypeOf(autoCastResult)).toBe(Object.prototype);
+        expect(hasOwnProperty(autoCastResult, '__proto__')).toBeTrue();
+        expect(autoCastResult).toEqual({ a: '123', ...JSON.parse('{"__proto__":{"admin":true}}') });
+    });
+
+    test('stops Object.prototype / inherited property leakage and evaluates getters once', () => {
+        const WithToStringDefault = object({ toString: string.withDefault('ok') });
+        expect(WithToStringDefault({})).toEqual({ toString: 'ok' });
+
+        expect(object({ toString: unknown.withConstraint('Defined', v => v !== undefined) }).is({})).toBeFalse();
+        expect(object({ toString: unknown })({}).toString).toBeUndefined();
+
+        const inherited = Object.create({ a: 'inherited' }) as Record<string, unknown>;
+        const WithADefault = object({ a: string.withDefault('def') });
+        expect(WithADefault.is(inherited)).toBeFalse();
+        expect(WithADefault(inherited)).toEqual({ a: 'def' });
+
+        let getterCalls = 0;
+        const getterObj = {
+            get a() {
+                getterCalls++;
+                return 'val';
+            },
+        };
+        expect(partial({ a: string })(getterObj)).toEqual({ a: 'val' });
+        expect(getterCalls).toBe(1);
+
+        expect(() => object({ a: string }).pick(['toString'] as OneOrMore<any>)).toThrow('do not exist on the base type: "toString"');
+        expect(
+            object({ a: string })
+                .withValidation(() => true)
+                .withRequired({ toString: string })({ a: '1', toString: '2' }),
+        ).toEqual({ a: '1', toString: '2' });
+
+        expect(partial({ toString: unknown }).stringify({})).toBe('{}');
+        expect(partial({ a: string }).stringify(inherited)).toBe('{}');
+    });
+
+    test('autoCastAll preserves customValidators and typeParser on InterfaceType', () => {
+        const Positive = autoCastAll(object({ a: number }).withConstraint('PositiveObj', o => o.a > 0));
+        expect(Positive({ a: '2' })).toEqual({ a: 2 });
+        expect(() => Positive({ a: '-1' })).toThrow('expected an [AutoCastAll<PositiveObj>]');
+
+        const Defaulted = autoCastAll(object({ a: number }).withDefault({ a: '7' as unknown as number }));
+        expect(Defaulted(undefined)).toEqual({ a: 7 });
+        expect(Defaulted({ a: '3' })).toEqual({ a: 3 });
+    });
+
+    test('toPartial inherits options and names while dropping customValidators and typeParser', () => {
+        const Validated = object({ strictMissingKeys: true }, { a: string }).withValidation(o => o.a.length > 0);
+        const PartialValidated = Validated.toPartial();
+        expect(PartialValidated.name).toBe('Partial<{ a: string }>');
+        expect(PartialValidated({})).toEqual({});
+        expect(PartialValidated({ a: '' })).toEqual({ a: '' });
+        expect(PartialValidated.is({ a: undefined })).toBeFalse();
+
+        const Defaulted = object('DefaultedObj', { a: string }).withDefault({ a: 'fallback' });
+        const PartialDefaulted = Defaulted.toPartial();
+        expect(PartialDefaulted.name).toBe('Partial<DefaultedObj>');
+        expect(PartialDefaulted({})).toEqual({});
+        expect(() => PartialDefaulted(undefined)).toThrow('error in [Partial<DefaultedObj>]: expected an object, got an undefined');
+        expect(Defaulted.toPartial('CustomPartial').name).toBe('CustomPartial');
+
+        const extra = { extra: 1 };
+        expect(object({ checkOnly: true }, { a: string }).toPartial()(extra)).toBe(extra);
+    });
+
+    test('required union-typed literal field exposes enumerableLiteralDomain as discriminator', () => {
+        const WithUnionTag = object({ kind: literal('a').or(literal('b')), val: string });
+        expect(WithUnionTag.possibleDiscriminators).toEqual([{ path: ['kind'], values: ['a', 'b'] }]);
     });
 });

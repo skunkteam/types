@@ -1,4 +1,4 @@
-import { autoCast, autoCastAll } from '../autocast';
+import { autoCastAll, wrapAutoCastAll } from '../autocast';
 import { BaseObjectLikeTypeImpl, BaseTypeImpl, createType, type TypedPropertyInformation } from '../base-type';
 import type {
     MessageDetails,
@@ -19,6 +19,7 @@ import type {
     Writable,
 } from '../interfaces';
 import {
+    assignOwnProperties,
     decodeOptionalOptions,
     defaultObjectRep,
     define,
@@ -30,6 +31,7 @@ import {
     plural,
     prependPathToDetails,
     printKey,
+    setOwnProperty,
     stringStringify,
     wrapperName,
 } from '../utils';
@@ -232,31 +234,38 @@ export class InterfaceType<Props extends Properties, ResultType extends unknownR
             return this.createResult(input, undefined, { kind: 'invalid basic type', expected: 'object' });
         }
         const { strictMissingKeys } = this.options;
-        const constructResult: Record<string, unknown> = {};
+        const constructResult = options.mode === 'construct' ? ({} as Record<string, unknown>) : undefined;
         const details: MessageDetails[] = [];
         for (const [key, { type: innerType, optional: partial }] of this.propsArray) {
             const missingKey = !hasOwnProperty(input, key);
+            const propValue = missingKey ? undefined : input[key];
             if (partial) {
-                if (missingKey || (!strictMissingKeys && input[key] === undefined)) {
+                if (missingKey || (!strictMissingKeys && propValue === undefined)) {
                     continue;
                 }
             } else if (missingKey && strictMissingKeys) {
                 details.push(missingProperty(key, innerType));
                 continue;
             }
-            const innerResult = innerType.validate(input[key], options);
+            const innerResult = innerType.validate(propValue, options);
             if (innerResult.ok) {
-                constructResult[key] = innerResult.value;
+                constructResult && setOwnProperty(constructResult, key, innerResult.value);
             } else if (missingKey) {
                 details.push(missingProperty(key, innerType));
             } else {
                 details.push(...prependPathToDetails(innerResult, key));
             }
         }
-        return this.createResult(input, options.mode === 'construct' ? constructResult : input, details);
+        return this.createResult(input, constructResult ?? input, details);
     }
 
-    /** Clone this type with all properties marked optional. */
+    /**
+     * Clone this type with all properties marked optional.
+     *
+     * @remarks
+     * Any options such as `strictMissingKeys` and names (prefixed with `Partial<...>` unless a custom name is provided) are inherited by
+     * this new type, while custom parsers and validators are dropped.
+     */
     toPartial(name = `Partial<${this.name}>`): PartialType<Props> {
         return createType(new InterfaceType(toPropsInfo(this.props, true), { ...this.options, name }));
     }
@@ -323,7 +332,7 @@ export class InterfaceType<Props extends Properties, ResultType extends unknownR
         if (customValidators.length) {
             // Check that we have no conflicting properties. If there are no conflicting properties then each validator is still safe to
             // run, each type in a TypeScript intersection is assignable to each of the elements in the intersection.
-            const conflictingProperties = Object.keys(otherPropsInfo).filter(key => key in this.propsInfo);
+            const conflictingProperties = Object.keys(otherPropsInfo).filter(key => hasOwnProperty(this.propsInfo, key));
             if (conflictingProperties.length) {
                 const conflicts = humanList(conflictingProperties, 'and', key => `<${printKey(key)}>`);
                 const propertiesAre = plural(conflictingProperties, 'property is', 'properties are');
@@ -340,10 +349,8 @@ export class InterfaceType<Props extends Properties, ResultType extends unknownR
                     'parsers applied, use `omitParsers` to suppress this error.',
             );
         }
-        const propsInfo: PropertiesInfo<Omit<Props, keyof OtherProps>> & PropertiesInfo<OtherProps> = {
-            ...this.propsInfo,
-            ...otherPropsInfo,
-        };
+        const propsInfo = assignOwnProperties({}, this.propsInfo, otherPropsInfo) as PropertiesInfo<Omit<Props, keyof OtherProps>> &
+            PropertiesInfo<OtherProps>;
         return createType(
             new InterfaceType(propsInfo as PropertiesInfo<Omit<Props, keyof OtherProps> & OtherProps>, {
                 ...this.options,
@@ -410,8 +417,11 @@ export class InterfaceType<Props extends Properties, ResultType extends unknownR
         const propsInfo: PropertiesInfo = {};
         const notFound = [];
         for (const key of keys) {
-            // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-            (propsInfo[key] = this.propsInfo[key]) || notFound.push(key);
+            if (hasOwnProperty(this.propsInfo, key)) {
+                setOwnProperty(propsInfo, key, this.propsInfo[key]);
+            } else {
+                notFound.push(key);
+            }
         }
         if (notFound.length) {
             throw new Error(
@@ -459,9 +469,9 @@ define(InterfaceType, 'createAutoCastAllType', function (this: InterfaceType<Pro
     const name = wrapperName(this, 'AutoCastAll');
     const props: PropertiesInfo = {};
     for (const [key, { type, optional: partial }] of this.propsArray) {
-        props[key] = { type: autoCastAll(type), optional: partial };
+        setOwnProperty(props, key, { type: autoCastAll(type), optional: partial });
     }
-    return createType(autoCast(new InterfaceType(props, { ...this.options, name })));
+    return wrapAutoCastAll(this, new InterfaceType(props, { ...this.options, name }));
 });
 
 function missingProperty(property: string, type: BaseTypeImpl<unknown>): MessageDetails {
@@ -507,7 +517,7 @@ function getPossibleDiscriminators([key, { type, optional }]: [
     string,
     PropertyInfo<Type<unknown> | ObjectType<unknown>>,
 ]): PossibleDiscriminator[] {
-    if (!optional && 'possibleDiscriminators' in type) {
+    if (!optional && 'possibleDiscriminators' in type && type.possibleDiscriminators.length) {
         return type.possibleDiscriminators.map(({ path, values }) => ({ path: [key, ...path], values }));
     }
     if (type.enumerableLiteralDomain) {

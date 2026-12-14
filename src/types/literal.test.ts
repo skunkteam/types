@@ -2,7 +2,7 @@ import { expectTypeOf } from 'expect-type';
 import { autoCast } from '../autocast';
 import type { The } from '../interfaces';
 import { testTypeImpl } from '../testutils';
-import { literal, nullType, undefinedType } from './literal';
+import { literal, nullType, undefinedType, voidType } from './literal';
 
 testTypeImpl({
     name: 'false',
@@ -132,6 +132,35 @@ test('literal', () => {
     type MyLiteral = The<typeof MyLiteral>;
     const MyLiteral = literal('some value');
 
-    expectTypeOf(MyLiteral('some value')).toEqualTypeOf<MyLiteral>;
+    expectTypeOf(MyLiteral('some value')).toEqualTypeOf<MyLiteral>();
     expectTypeOf<MyLiteral>().toEqualTypeOf<'some value'>();
+});
+
+test('voidType and literal(NaN)', () => {
+    expect(voidType).toBe(undefinedType);
+    expect(voidType.is(undefined)).toBeTrue();
+    expect(voidType.is(null)).toBeFalse();
+    expect(voidType.validate(undefined)).toEqual({ ok: true, value: undefined });
+
+    const NaNLiteral = literal(NaN);
+    expect(NaNLiteral.name).toBe('NaN');
+    expect(NaNLiteral.is(NaN)).toBeFalse();
+    expect(NaNLiteral.is(0)).toBeFalse();
+    expect(() => NaNLiteral.check(NaN)).toThrow('expected the literal NaN, got: NaN');
+    expect(() => NaNLiteral(NaN)).toThrow('expected the literal NaN, got: NaN');
+});
+
+test('autoCast string literal rejects nullish, symbol, and uncoercible objects', () => {
+    const AutoStr = autoCast(literal('abc'));
+    expect(() => AutoStr(null)).toThrow('could not autocast value: null');
+    expect(() => AutoStr(undefined)).toThrow('could not autocast value: undefined');
+    expect(() => AutoStr(Symbol('abc'))).toThrow('could not autocast value: [Symbol: abc]');
+    expect(() => AutoStr(Object.create(null))).toThrow('could not autocast value: {}');
+    expect(() =>
+        AutoStr({
+            toString() {
+                throw new Error('boom');
+            },
+        }),
+    ).toThrow('could not autocast value: [unprintable]');
 });

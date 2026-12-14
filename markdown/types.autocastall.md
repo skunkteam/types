@@ -24,4 +24,4 @@ T
 
 ## Remarks
 
-This will replace any parser in the nested structure with the appropriate autocaster when applicable.
+This will install the appropriate autocaster throughout the nested structure when applicable, preserving any existing parsers.
