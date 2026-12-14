@@ -641,6 +641,7 @@ export class ValidationError extends Error implements Failure {
     readonly name = "ValidationError";
     // (undocumented)
     readonly ok = false;
+    readonly parserInput?: unknown;
     static try<Return>({ type, input }: Pick<Failure, 'type' | 'input'>, fn: () => Return): Result<Return>;
     // (undocumented)
     readonly type: BaseTypeImpl<unknown>;

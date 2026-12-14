@@ -22,13 +22,14 @@ Is itself also a [Failure](./types.failure.md) and can be used as such in APIs.
 
 ## Properties
 
-| Property                                      | Modifiers             | Type                                                                                                 | Description |
-| --------------------------------------------- | --------------------- | ---------------------------------------------------------------------------------------------------- | ----------- |
-| [details](./types.validationerror.details.md) | <code>readonly</code> | [OneOrMore](./types.oneormore.md)<!-- -->&lt;[FailureDetails](./types.failuredetails.md)<!-- -->&gt; |             |
-| [input](./types.validationerror.input.md)     | <code>readonly</code> | unknown                                                                                              |             |
-| [name](./types.validationerror.name.md)       | <code>readonly</code> | (not declared)                                                                                       |             |
-| [ok](./types.validationerror.ok.md)           | <code>readonly</code> | (not declared)                                                                                       |             |
-| [type](./types.validationerror.type.md)       | <code>readonly</code> | [BaseTypeImpl](./types.basetypeimpl.md)<!-- -->&lt;unknown&gt;                                       |             |
+| Property                                               | Modifiers             | Type                                                                                                 | Description                                                         |
+| ------------------------------------------------------ | --------------------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| [details](./types.validationerror.details.md)          | <code>readonly</code> | [OneOrMore](./types.oneormore.md)<!-- -->&lt;[FailureDetails](./types.failuredetails.md)<!-- -->&gt; |                                                                     |
+| [input](./types.validationerror.input.md)              | <code>readonly</code> | unknown                                                                                              |                                                                     |
+| [name](./types.validationerror.name.md)                | <code>readonly</code> | (not declared)                                                                                       |                                                                     |
+| [ok](./types.validationerror.ok.md)                    | <code>readonly</code> | (not declared)                                                                                       |                                                                     |
+| [parserInput?](./types.validationerror.parserinput.md) | <code>readonly</code> | unknown                                                                                              | _(Optional)_ The original input value to the parser, if applicable. |
+| [type](./types.validationerror.type.md)                | <code>readonly</code> | [BaseTypeImpl](./types.basetypeimpl.md)<!-- -->&lt;unknown&gt;                                       |                                                                     |
 
 ## Methods
 

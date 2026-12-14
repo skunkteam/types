@@ -2,9 +2,10 @@
 
 Inspired by [io-ts](https://github.com/gcanti/io-ts), but without the functional programming (lingo).
 
+-   [Installation](#installation)
 -   [Design goals](#design-goals)
 -   [API examples](#api-examples)
-    -   ["Simple types"](#"simple-types")
+    -   ["Simple types"](#simple-types)
     -   [Object types](#object-types)
     -   [Validations](#validations)
         -   [Built-in extra validations](#built-in-extra-validations)
@@ -13,9 +14,18 @@ Inspired by [io-ts](https://github.com/gcanti/io-ts), but without the functional
     -   [Generic Types](#generic-types)
     -   [Parsers](#parsers)
         -   [List of autoCast parsers](#list-of-autocast-parsers)
--   [Nest.js integration](#nest.js-integration)
+-   [Standard Schema v1](#standard-schema-v1)
+-   [Nest.js integration](#nestjs-integration)
 -   [API reference](markdown/types.md)
 -   [Architecture Blueprint](#system-overview)
+
+## Installation
+
+```sh
+npm install @skunkteam/types
+```
+
+Supports both CommonJS and ESM with bundled TypeScript declarations (tested on Node.js 20 and 22; `withDefault` cloning uses `structuredClone`).
 
 ## Design goals:
 
@@ -109,13 +119,13 @@ const a: uint = 123;
 const b: uint = int(123);
 ```
 
-Note that brands are string-literals, so make sure to use unique brand-names for your types. [io-ts](https://github.com/gcanti/io-ts) uses unique symbols, which have stronger uniqueness guarentees. In this library we opted to use string-literals to allow for a much easier to use API.
+Note that brands are string-literals, so make sure to use unique brand-names for your types. [io-ts](https://github.com/gcanti/io-ts) uses unique symbols, which have stronger uniqueness guarantees. In this library we opted to use string-literals to allow for a much easier to use API.
 
 ### Compatible with TypeScript's `emitDecoratorMetadata` feature
 
 When using the `emitDecoratorMetadata` feature of the TypeScript compiler, the compiler will emit some runtime-accessible metadata about all declarations that have decorators. This metadata includes the actual classes that are used as types for parameters or return-types (see https://www.typescriptlang.org/docs/handbook/decorators.html for examples).
 
-It enables libraries that perform automatic type-validation based on TypeScript typings of a method or constructor. This is done in several frameworks/libraries and can be very convenient. It is limited to classes however, because in TypeScript other types have no runtime aspect. When defining types using this library, types **do** have a runtime aspect. So this library enables the use of any type (even a regexp-validated string, an enum, etc.) as type in a decorated method and makes sure the right metadata is available at runtime for runtime validation. (see [this example of Nest.js integration](#nest.js-integration))
+It enables libraries that perform automatic type-validation based on TypeScript typings of a method or constructor. This is done in several frameworks/libraries and can be very convenient. It is limited to classes however, because in TypeScript other types have no runtime aspect. When defining types using this library, types **do** have a runtime aspect. So this library enables the use of any type (even a regexp-validated string, an enum, etc.) as type in a decorated method and makes sure the right metadata is available at runtime for runtime validation. (see [this example of Nest.js integration](#nestjs-integration))
 
 When using types in combination with the `emitDecoratorMetadata` feature, make sure to always create a TypeScript type with the same name as the runtime type-validator, as follows:
 
@@ -265,8 +275,8 @@ const ObjectWithDefaultValues = object('ObjectWithDefaultValues', {
 
 // Now missing properties are automatically converted to the given default value.
 ObjectWithDefaultValues({}); // => { requiredProp: 'this will work' }
-ObjectWithDefaultValues.is({})); // => false
-ObjectWithDefaultValues.is({ requiredProp: 'still required' })); // => true
+ObjectWithDefaultValues.is({}); // => false
+ObjectWithDefaultValues.is({ requiredProp: 'still required' }); // => true
 ```
 
 ### Validations
@@ -285,7 +295,7 @@ Another advantage of using the `withConfig` method is that the declarative confi
 
 #### Custom validations
 
-Some validations are more complex than the built-in basic validations and need custom logic. To add custom validation to any type, use the methods [`withValidation`](markdown/types.basetypeimpl.withvalidation.md) (unbranded) and [`withConstraint`](markdown/types.basetypeimpl.withconstraint.md) (branded). The accepted return-value of the validation-callback ([`ValidationResult`](markdown/types.validationresult.md)) is very convenient for both simple custom validations and more complex scenario's.
+Some validations are more complex than the built-in basic validations and need custom logic. To add custom validation to any type, use the methods [`withValidation`](markdown/types.basetypeimpl.withvalidation.md) (unbranded) and [`withConstraint`](markdown/types.basetypeimpl.withconstraint.md) (branded). The accepted return-value of the validation-callback ([`ValidationResult`](markdown/types.validationresult.md)) is very convenient for both simple custom validations and more complex scenarios.
 
 | Return type                  | Interpretation                                              | Example / usage                          |
 | :--------------------------- | :---------------------------------------------------------- | :--------------------------------------- |
@@ -357,7 +367,7 @@ ValidatedUpdateSalaryRequest({ id: 'emp01', salary: 300_000 });
 // throws ValidationError: expected a [ValidatedUpdateSalaryRequest], got: { id: "emp01", salary: 300000 }
 
 //
-// A better solutions, only a custom message. This is often enough.
+// A better solution, only a custom message. This is often enough.
 //
 type WithBasicCustomMessage = The<typeof WithBasicCustomMessage>;
 const WithBasicCustomMessage = UpdateSalaryRequest.withValidation(
@@ -398,7 +408,7 @@ WithReportHint({ id: 'emp01', salary: 300_000, salaryApproval: '' });
 // - at <salaryApproval>: missing approval for large salaries, got: ""
 
 //
-// Or report a missing properties like this:
+// Or report missing properties like this:
 //
 type ReportMissingProperties = The<typeof ReportMissingProperties>;
 const ReportMissingProperties = UpdateSalaryRequest.withValidation(
@@ -411,8 +421,8 @@ const ReportMissingProperties = UpdateSalaryRequest.withValidation(
         },
 );
 
-WithReportHint({ id: 'emp01', salary: 300_000 });
-// throws error in [UpdateSalaryRequest]: missing property <salaryApproval> [string], got: { id: "emp01", salary: 300000 }
+ReportMissingProperties({ id: 'emp01', salary: 300_000 });
+// throws ValidationError: error in [UpdateSalaryRequest]: missing property <salaryApproval> [string], got: { id: "emp01", salary: 300000 }
 ```
 
 ### Unions and Intersections
@@ -553,7 +563,7 @@ const Age = int.withConstraint('Age', n => (n >= 0 && n < 200) || 'unexpected ag
 
 Age(123); // => 123
 Age('123');
-// throw ValidationError: error in base type of [Age]: expected a number, got a string ("123")
+// throws ValidationError: error in [Age]: expected a number, got a string ("123")
 ```
 
 When we turn on the `autoCast` feature, it will accept anything it can reasonably (and safely) convert to number:
@@ -599,93 +609,93 @@ Answer('no'); // => false
 Answer(1);
 // throws ValidationError: error in parser precondition of [Answer]: expected a string, got a number (1)
 
-// Or, as an contrived example, if you want to be more rigid:
+// Or, as a contrived example, if you want to be more rigid:
 type Answer = The<typeof Answer>;
 const ValidAnswers = keyof({ yes: true, no: false });
 const Answer = boolean.withParser('Answer', v => ValidAnswers.translate(v));
 
 Answer('yes'); // => true
 Answer('nope');
-// throws ValidationError: error in parser of [Answer]: expected a ["yes" | "no"], got: "nope"
+// throws ValidationError: error in parser of [Answer]: expected one of the literals "yes" or "no", got: "nope"
 ```
 
 #### List of autoCast parsers
 
 All types have an associated `autoCast` type that adds a parser that tries to do some default (convenient) conversions where possible.
 
-| Type                                                | Input                  | Output                                                                                              |
-| --------------------------------------------------- | ---------------------- | --------------------------------------------------------------------------------------------------- |
-| **number**                                          |                        | Numeric autocasts automatically parse strings without known gotchas s.a. `" "` and `"123 abc"`:     |
-| `number`                                            | `123`                  | `123`                                                                                               |
-| `autoCast(number)`                                  | `123`                  | `123`                                                                                               |
-| `number`                                            | `"123"`                | **_`error in [number]: expected a number, got a string ("123")`_**                                  |
-| `autoCast(number)`                                  | `"123"`                | `123`                                                                                               |
-| `autoCast(number)`                                  | `" 123 "`              | `123`                                                                                               |
-| `autoCast(number)`                                  | `" 123 a"`             | **_`error in parser of [AutoCast<number>]: could not autocast value: " 123 a"`_**                   |
-| `autoCast(number)`                                  | `" "`                  | **_`error in parser of [AutoCast<number>]: could not autocast value: " "`_**                        |
-| `autoCast(number)`                                  | `"Infinity"`           | `Infinity` (use a checked type like `int` or define a `FiniteNumber` type to prevent this)          |
-| **int**                                             |                        | All numeric types (like `int`) inherit the same autoCast behaviour:                                 |
-| `int`                                               | `123`                  | `123`                                                                                               |
-| `int`                                               | `"123"`                | **_`error in [int]: expected a number, got a string ("123")`_**                                     |
-| `autoCast(int)`                                     | `"123"`                | `123`                                                                                               |
-| `autoCast(int)`                                     | `"123a"`               | **_`error in parser of [AutoCast<int>]: could not autocast value: "123a"`_**                        |
-| `autoCast(int)`                                     | `123.4`                | **_`error in [AutoCast<int>]: expected a whole number, got: 123.4`_**                               |
-| `autoCast(int)`                                     | `"123.4"`              | **_`error in [AutoCast<int>]: expected a whole number, got: 123.4, parsed from: "123.4"`_**         |
-| **array**                                           |                        | Arrays can auto-cast non-array values with the following behavior:                                  |
-| `array(number)`                                     | `[1, 2]`               | `[1, 2]`                                                                                            |
-| `autoCast(array(number))`                           | `[1, 2]`               | `[1, 2]`                                                                                            |
-| `array(number)`                                     | `123`                  | **_`error in [number[]]: expected an array, got a number (123)`_**                                  |
-| `autoCast(array(number))`                           | `123`                  | `[123]`                                                                                             |
-| `array(number)`                                     | `undefined`            | **_`error in [number[]]: expected an array, got an undefined `_**                                   |
-| `autoCast(array(number))`                           | `undefined`            | `[]`                                                                                                |
-| `autoCastAll(array(number))`                        | `[123]`                | `[123]` (_autoCastAll_ is a deeply nested _autoCast_, all elements are also _autoCast_)             |
-| `autoCastAll(array(number))`                        | `["123"]`              | `[123]`                                                                                             |
-| `autoCastAll(array(number))`                        | `123`                  | `[123]`                                                                                             |
-| `autoCastAll(array(number))`                        | `"123"`                | `[123]`                                                                                             |
-| `unknownArray`                                      | `123`                  | **_`error in [unknown[]]: expected an array, got a number (123)`_**                                 |
-| `autoCast(unknownArray)`                            | `123`                  | `[123]`                                                                                             |
-| `unknownArray`                                      | `undefined`            | **_`error in [unknown[]]: expected an array, got an undefined `_**                                  |
-| `autoCast(unknownArray)`                            | `undefined`            | `[]`                                                                                                |
-| **boolean**                                         |                        | Booleans can autocast from very specific string values (inspired by XML spec)                       |
-| `boolean`                                           | `true`                 | `true`                                                                                              |
-| `boolean`                                           | `false`                | `false`                                                                                             |
-| `boolean`                                           | `"true"`               | **_`error in [boolean]: expected a boolean, got a string ("true") `_**                              |
-| `autoCast(boolean)`                                 | `"true"`               | `true`                                                                                              |
-| `boolean`                                           | `1`                    | **_`error in [boolean]: expected a boolean, got a number (1)`_**                                    |
-| `autoCast(boolean)`                                 | `1`                    | `true`                                                                                              |
-| `autoCast(boolean)`                                 | `"false"`              | `false`                                                                                             |
-| `autoCast(boolean)`                                 | `0`                    | `false`                                                                                             |
-| **object** and **partial**                          |                        | Object types have no _autoCast_ variant, but _autoCastAll_ puts all properties into _autoCast_ mode |
-| `object({ a: number })`                             | `{ a: "1" }`           | **_`error in [{ a: number }] at <a>: expected a number, got a string ("1") `_**                     |
-| `autoCastAll(object({ a: number }))`                | `{ a: "1" }`           | `{ a: 1 }`                                                                                          |
-| `object({ a: array(number) })`                      | `{ a: "1" }`           | **_`error in [{ a: number[] }]: expected an array, got a string ("1")`_**                           |
-| `autoCastAll(object({ a: array(number) }))`         | `{ a: "1" }`           | `{ a: [1] }`                                                                                        |
-| `object({ a: array(number) })`                      | `{}`                   | **_`error in [{ a: number[] }]: missing property <a> [number[]], got: {}`_**                        |
-| `autoCastAll(object({ a: array(number) }))`         | `{}`                   | `{ a: [] }` (`object` determines that `AutoCastAll<array(number)>` can handle `undefined` value)    |
-| **keyof** and **valueof**                           |                        | Converts to String before passing to the base type                                                  |
-| `keyof({ false: "F", true: "T" })`                  | `"false"`              | `"false"`                                                                                           |
-| `keyof({ false: "F", true: "T" })`                  | `false`                | **_`error in ["false" \| "true"]: expected a string, got a boolean (false)`_**                      |
-| `autoCast(keyof({ false: "F", true: "T" }))`        | `false`                | `"false"`                                                                                           |
-| **literal**                                         |                        | Literals use the autoCast technique that is appropriate for the type of literal                     |
-| `literal(123)`                                      | `"123"`                | **_`expected a number (123), got a string ("123")`_**                                               |
-| `autoCast(literal(123))`                            | `"123"`                | `123`                                                                                               |
-| `literal("123")`                                    | `123`                  | **_`expected a string ("123"), got a number (123)`_**                                               |
-| `autoCast(literal("123"))`                          | `123`                  | `"123"`                                                                                             |
-| `nullType` (or `literal(null)`)                     | `undefined`            | **_`expected a null, got an undefined`_**                                                           |
-| `autoCast(nullType)` (or `autoCast(literal(null))`) | `undefined`            | `null`                                                                                              |
-| **string**                                          |                        | String can (currently) autoCast everything, this will probably change in the future                 |
-| `string`                                            | `123`                  | **_`error in [string]: expected a string, got a number (123)`_**                                    |
-| `autoCast(string)`                                  | `123`                  | `"123"`                                                                                             |
-| `autoCast(string)`                                  | `123n`                 | `"123"`                                                                                             |
-| `autoCast(string)`                                  | `false`                | "false"                                                                                             |
-| `string`                                            | `null`                 | **_`error in [string]: expected a string, got a null `_**                                           |
-| `autoCast(string)`                                  | `null`                 | **_`error in parser of [AutoCast<string>]: could not autocast value: null`_**                       |
-| `string`                                            | `undefined`            | **_`error in [string]: expected a string, got an undefined `_**                                     |
-| `autoCast(string)`                                  | `undefined`            | **_`error in parser of [AutoCast<string>]: could not autocast value: undefined`_**                  |
-| `string`                                            | `Symbol.iterator`      | **_`error in [string]: expected a string, got a symbol ([Symbol: Symbol.iterator])`_**              |
-| `autoCast(string)`                                  | `Symbol.iterator`      | **_`error in parser of [AutoCast<string>]: could not autocast value: [Symbol: Symbol.iterator]`_**  |
-| `autoCast(string)`                                  | `{ prop: "value" }`    | **_`error in parser of [AutoCast<string>]: could not autocast value: { prop: "value" }`_**          |
-| `autoCast(string)`                                  | `function myFunc() {}` | **_`error in parser of [AutoCast<string>]: could not autocast value: [Function: myFunc]`_**         |
+| Type                                                | Input                  | Output                                                                                                                                           |
+| --------------------------------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **number**                                          |                        | Numeric autocasts automatically parse strings without known gotchas such as `" "` and `"123 abc"`:                                               |
+| `number`                                            | `123`                  | `123`                                                                                                                                            |
+| `autoCast(number)`                                  | `123`                  | `123`                                                                                                                                            |
+| `number`                                            | `"123"`                | **_`error in [number]: expected a number, got a string ("123")`_**                                                                               |
+| `autoCast(number)`                                  | `"123"`                | `123`                                                                                                                                            |
+| `autoCast(number)`                                  | `" 123 "`              | `123`                                                                                                                                            |
+| `autoCast(number)`                                  | `" 123 a"`             | **_`error in parser of [AutoCast<number>]: could not autocast value: " 123 a"`_**                                                                |
+| `autoCast(number)`                                  | `" "`                  | **_`error in parser of [AutoCast<number>]: could not autocast value: " "`_**                                                                     |
+| `autoCast(number)`                                  | `"Infinity"`           | `Infinity` (use a checked type like `int` or define a `FiniteNumber` type to prevent this)                                                       |
+| **int**                                             |                        | All numeric types (like `int`) inherit the same autoCast behaviour:                                                                              |
+| `int`                                               | `123`                  | `123`                                                                                                                                            |
+| `int`                                               | `"123"`                | **_`error in [int]: expected a number, got a string ("123")`_**                                                                                  |
+| `autoCast(int)`                                     | `"123"`                | `123`                                                                                                                                            |
+| `autoCast(int)`                                     | `"123a"`               | **_`error in parser of [AutoCast<int>]: could not autocast value: "123a"`_**                                                                     |
+| `autoCast(int)`                                     | `123.4`                | **_`error in [AutoCast<int>]: expected a whole number, got: 123.4`_**                                                                            |
+| `autoCast(int)`                                     | `"123.4"`              | **_`error in [AutoCast<int>]: expected a whole number, got: 123.4, parsed from: "123.4"`_**                                                      |
+| **array**                                           |                        | Arrays can auto-cast non-array values with the following behavior:                                                                               |
+| `array(number)`                                     | `[1, 2]`               | `[1, 2]`                                                                                                                                         |
+| `autoCast(array(number))`                           | `[1, 2]`               | `[1, 2]`                                                                                                                                         |
+| `array(number)`                                     | `123`                  | **_`error in [number[]]: expected an array, got a number (123)`_**                                                                               |
+| `autoCast(array(number))`                           | `123`                  | `[123]`                                                                                                                                          |
+| `array(number)`                                     | `undefined`            | **_`error in [number[]]: expected an array, got an undefined`_**                                                                                 |
+| `autoCast(array(number))`                           | `undefined`            | `[]`                                                                                                                                             |
+| `autoCastAll(array(number))`                        | `[123]`                | `[123]` (_autoCastAll_ is a deeply nested _autoCast_, all elements are also _autoCast_)                                                          |
+| `autoCastAll(array(number))`                        | `["123"]`              | `[123]`                                                                                                                                          |
+| `autoCastAll(array(number))`                        | `123`                  | `[123]`                                                                                                                                          |
+| `autoCastAll(array(number))`                        | `"123"`                | `[123]`                                                                                                                                          |
+| `unknownArray`                                      | `123`                  | **_`error in [unknown[]]: expected an array, got a number (123)`_**                                                                              |
+| `autoCast(unknownArray)`                            | `123`                  | `[123]`                                                                                                                                          |
+| `unknownArray`                                      | `undefined`            | **_`error in [unknown[]]: expected an array, got an undefined`_**                                                                                |
+| `autoCast(unknownArray)`                            | `undefined`            | `[]`                                                                                                                                             |
+| **boolean**                                         |                        | Booleans can autocast from very specific string values (inspired by XML spec)                                                                    |
+| `boolean`                                           | `true`                 | `true`                                                                                                                                           |
+| `boolean`                                           | `false`                | `false`                                                                                                                                          |
+| `boolean`                                           | `"true"`               | **_`error in [boolean]: expected a boolean, got a string ("true")`_**                                                                            |
+| `autoCast(boolean)`                                 | `"true"`               | `true`                                                                                                                                           |
+| `boolean`                                           | `1`                    | **_`error in [boolean]: expected a boolean, got a number (1)`_**                                                                                 |
+| `autoCast(boolean)`                                 | `1`                    | `true`                                                                                                                                           |
+| `autoCast(boolean)`                                 | `"false"`              | `false`                                                                                                                                          |
+| `autoCast(boolean)`                                 | `0`                    | `false`                                                                                                                                          |
+| **object** and **partial**                          |                        | Object types have no _autoCast_ variant, but _autoCastAll_ puts all properties into _autoCast_ mode                                              |
+| `object({ a: number })`                             | `{ a: "1" }`           | **_`error in [{ a: number }] at <a>: expected a number, got a string ("1")`_**                                                                   |
+| `autoCastAll(object({ a: number }))`                | `{ a: "1" }`           | `{ a: 1 }`                                                                                                                                       |
+| `object({ a: array(number) })`                      | `{ a: "1" }`           | **_`error in [{ a: number[] }] at <a>: expected an array, got a string ("1")`_**                                                                 |
+| `autoCastAll(object({ a: array(number) }))`         | `{ a: "1" }`           | `{ a: [1] }`                                                                                                                                     |
+| `object({ a: array(number) })`                      | `{}`                   | **_`error in [{ a: number[] }]: missing property <a> [number[]], got: {}`_**                                                                     |
+| `autoCastAll(object({ a: array(number) }))`         | `{}`                   | `{ a: [] }` (`object` determines that `AutoCastAll<array(number)>` can handle `undefined` value)                                                 |
+| **keyof** and **valueof**                           |                        | Converts to String before passing to the base type                                                                                               |
+| `keyof({ false: "F", true: "T" })`                  | `"false"`              | `"false"`                                                                                                                                        |
+| `keyof({ false: "F", true: "T" })`                  | `false`                | **_`error in ["false" \| "true"]: expected a string, got a boolean (false)`_**                                                                   |
+| `autoCast(keyof({ false: "F", true: "T" }))`        | `false`                | `"false"`                                                                                                                                        |
+| **literal**                                         |                        | Literals use the autoCast technique that is appropriate for the type of literal                                                                  |
+| `literal(123)`                                      | `"123"`                | **_`expected a number (123), got a string ("123")`_**                                                                                            |
+| `autoCast(literal(123))`                            | `"123"`                | `123`                                                                                                                                            |
+| `literal("123")`                                    | `123`                  | **_`expected a string ("123"), got a number (123)`_**                                                                                            |
+| `autoCast(literal("123"))`                          | `123`                  | `"123"`                                                                                                                                          |
+| `nullType` (or `literal(null)`)                     | `undefined`            | **_`expected a null, got an undefined`_**                                                                                                        |
+| `autoCast(nullType)` (or `autoCast(literal(null))`) | `undefined`            | `null`                                                                                                                                           |
+| **string**                                          |                        | String autocasts primitive `bigint`, `boolean`, `number`, and `string` values (and rejects `null`, `undefined`, symbols, objects, and functions) |
+| `string`                                            | `123`                  | **_`error in [string]: expected a string, got a number (123)`_**                                                                                 |
+| `autoCast(string)`                                  | `123`                  | `"123"`                                                                                                                                          |
+| `autoCast(string)`                                  | `123n`                 | `"123"`                                                                                                                                          |
+| `autoCast(string)`                                  | `false`                | `"false"`                                                                                                                                        |
+| `string`                                            | `null`                 | **_`error in [string]: expected a string, got a null`_**                                                                                         |
+| `autoCast(string)`                                  | `null`                 | **_`error in parser of [AutoCast<string>]: could not autocast value: null`_**                                                                    |
+| `string`                                            | `undefined`            | **_`error in [string]: expected a string, got an undefined`_**                                                                                   |
+| `autoCast(string)`                                  | `undefined`            | **_`error in parser of [AutoCast<string>]: could not autocast value: undefined`_**                                                               |
+| `string`                                            | `Symbol.iterator`      | **_`error in [string]: expected a string, got a symbol ([Symbol: Symbol.iterator])`_**                                                           |
+| `autoCast(string)`                                  | `Symbol.iterator`      | **_`error in parser of [AutoCast<string>]: could not autocast value: [Symbol: Symbol.iterator]`_**                                               |
+| `autoCast(string)`                                  | `{ prop: "value" }`    | **_`error in parser of [AutoCast<string>]: could not autocast value: { prop: "value" }`_**                                                       |
+| `autoCast(string)`                                  | `function myFunc() {}` | **_`error in parser of [AutoCast<string>]: could not autocast value: [Function: myFunc]`_**                                                      |
 
 ### Literals
 
@@ -731,6 +741,42 @@ const simpleUser: DeepUnbranded<User> = {
     shoeSize: 48,
 };
 ```
+
+## Standard Schema v1
+
+Every validator implements the [Standard Schema v1](https://standardschema.dev/) interface via `['~standard']` (`version: 1`, `vendor: 'skunkteam-types'`), allowing direct integration with Standard Schema–compatible frameworks and tools:
+
+```typescript
+import type { StandardSchemaV1 } from '@standard-schema/spec';
+import { int, object, string, type The } from '@skunkteam/types';
+
+type User = The<typeof User>;
+const User = object('User', {
+    name: string,
+    age: int,
+});
+
+// Generic Standard Schema consumer:
+async function parseWithStandardSchema<Input, Output>(schema: StandardSchemaV1<Input, Output>, input: unknown): Promise<Output> {
+    const result = await schema['~standard'].validate(input);
+    if (result.issues) {
+        throw new Error(result.issues.map(issue => issue.message).join(', '));
+    }
+    return result.value;
+}
+
+// Synchronous validation examples:
+User['~standard'].validate({ name: 'Ada', age: 36 });
+// => { value: { name: 'Ada', age: 36 } }
+
+User['~standard'].validate({ name: 'Ada', age: '36' });
+// => { issues: [{ message: 'expected a number, got a string ("36")', path: ['age'] }] }
+
+// Type inference with Standard Schema utilities:
+type InferredUser = StandardSchemaV1.InferOutput<typeof User>; // User
+```
+
+> Note: `['~standard'].validate` always runs in `'construct'` mode (applying `withParser`, `withDefault`, and `autoCast` transformations and stripping unknown object keys). Use `.validate(value, { mode: 'check' })`, `.check()`, `.assert()`, or `.is()` for strict `'check'` mode without parsing.
 
 ## Nest.js integration
 
@@ -778,14 +824,14 @@ export class TypeValidationPipe implements PipeTransform {
 -   **Non-Short-Circuiting Object/Array/Intersection Validation & Stripping**: `InterfaceType` validates all declared fields, strips unknown keys into a new plain object in `'construct'` mode, and requires own-property presence when `strictMissingKeys` is set (`[src/types/interface.ts:InterfaceType.typeValidator]`); `ArrayType` and `IntersectionType` likewise collect all element/member failures before constructing output (`[src/types/array.ts:ArrayType.typeValidator]`, `[src/types/intersection.ts:IntersectionType.typeValidator]`).
 -   **Sequential Custom Validators & Error Conversion**: `BaseTypeImpl.validate` runs `typeParser` before `typeValidator` in `'construct'` mode, executes `customValidators` sequentially only while `result.ok` holds, and `assert`/`construct`/`literal`/`andThen` throw `ValidationError` on failure (`[src/base-type.ts:BaseTypeImpl]`, `[src/validation-error.ts:ValidationError]`).
 -   **Autocast Opt-In & Deep Propagation**: `autoCast` is a no-op if `autoCaster` is absent or `typeParser` is already configured; `autoCastAll` propagates deep autocasting recursively through `ArrayType`, `InterfaceType`, `IntersectionType`, `RecordType`, and `UnionType` (`[src/autocast.ts:autoCast]`, `[src/autocast.ts:autoCastAll]`, `[src/types/interface.ts:InterfaceType]`, `[src/types/array.ts:ArrayType]`, `[src/types/record.ts:RecordType]`, `[src/types/union.ts:UnionType]`).
--   **Circular Reference Memoization**: Non-null objects encountered during validation are memoized per `(type, input)` in `options.visited` (`[src/base-type.ts:BaseTypeImpl]`, `[src/base-type.ts:getVisitedMap]`).
--   **Breadth-First Error Reporting & Union Disambiguation**: `reportError` sorts failure details breadth-first, groups `'missing property'` errors first, and disambiguates union failures by basic type or disjoint `possibleDiscriminators` (`[src/error-reporter.ts:reportError]`, `[src/error-reporter.ts:unionMessage]`, `[src/types/union.ts:UnionType]`).
+-   **Circular Reference Memoization**: Non-null objects encountered during validation are memoized per `(type, input)` (isolated by `'check'` vs `'construct'` mode) using `options.visited`, with active-cycle tracking returning `'circular reference detected'` on re-entry (`[src/base-type.ts:BaseTypeImpl]`, `[src/base-type.ts:getVisitedMap]`).
+-   **Breadth-First Error Reporting, Non-Mutation & Union Disambiguation**: `reportError` sorts failure details breadth-first, groups `'missing property'` errors first, and disambiguates union failures by basic type or disjoint `possibleDiscriminators`; `reportError`, `mapFailureToStandardIssues`, and `ValidationError.fromFailure` sort shallow copies and never mutate `failure.details` in place (`[src/error-reporter.ts:reportError]`, `[src/error-reporter.ts:mapFailureToStandardIssues]`, `[src/error-reporter.ts:unionMessage]`, `[src/types/union.ts:UnionType]`, `[src/validation-error.ts:ValidationError.fromFailure]`).
 
 ## Global Side Effects
 
 -   **Module-Load Prototype Initialization**: Importing the package entrypoint (`src/index.ts`) evaluates `src/base-type.ts` and `src/types/*`, mutating `BaseTypeImpl.prototype`, `BaseObjectLikeTypeImpl.prototype.and`, `BaseTypeImpl.prototype.or`, and built-in type prototypes (`ArrayType`, `InterfaceType`, `IntersectionType`, `KeyofType`, `LiteralType`, `RecordType`, `UnionType`) via `define(...)` / `Object.defineProperties` (`[src/base-type.ts:BaseTypeImpl]`, `[src/types/index.ts:export *]`, `[src/utils/define.ts:define]`).
 -   **Validator Construction & Lazy Caching**: `createType`, `SimpleType.create`, `BaseTypeImpl` getters (`check`, `is`, `['~standard']`), `BaseObjectLikeTypeImpl.propsArray`, `autoCast`, and `autoCastAll` mutate wrapper prototypes/descriptors or `_instanceCache` / `_propsArray` (`[src/base-type.ts:createType]`, `[src/simple-type.ts:SimpleType.create]`, `[src/base-type.ts:BaseTypeImpl]`, `[src/autocast.ts:autoCast]`).
--   **In-Place Argument & Detail Mutation during Validation/Reporting**: `getVisitedMap` initializes/updates `options.visited` on non-null object validation (`[src/base-type.ts:getVisitedMap]`); `reportError` (when `omitInput` is falsy), `mapFailureToStandardIssues`, and `ValidationError.fromFailure` sort `failure.details` in place (`[src/error-reporter.ts:reportError]`, `[src/error-reporter.ts:mapFailureToStandardIssues]`, `[src/validation-error.ts:ValidationError.fromFailure]`).
+-   **In-Place State Updates during Validation**: `getVisitedMap` initializes/updates `options.visited` on non-null object validation and populates the module-level `checkModeVisitedMaps` `WeakMap` in `'check'` mode (`[src/base-type.ts:getVisitedMap]`, `[src/base-type.ts:checkModeVisitedMaps]`); `string` / `pattern` validations reset `pattern.lastIndex = 0` in place when testing global (`/g`) or sticky (`/y`) `RegExp` patterns (`[src/types/string.ts:string]`, `[src/types/string.ts:pattern]`).
 -   **Console Warnings & Callback Execution**: `IntersectionType` / `intersection()` calls `console.warn(...)` on overlapping property keys with non-identical `Type` instances (`[src/types/intersection.ts:checkOverlap]`), and `ValidationError.try` / `andThen` synchronously execute caller-supplied callbacks (`[src/validation-error.ts:ValidationError.try]`, `[src/base-type.ts:BaseTypeImpl]`).
 
 ## System Verification

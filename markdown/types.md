@@ -29,30 +29,30 @@ Runtime type-validation with derived TypeScript types.
 
 ## Functions
 
-| Function                                                          | Description                                                                                                                                       |
-| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [array(args)](./types.array.md)                                   | Create a type that checks whether the input is an array and all elements conform to the given <code>elementType</code>.                           |
-| [autoCast(type)](./types.autocast.md)                             | Returns the same type, but with an auto-casting default parser installed.                                                                         |
-| [autoCastAll(type)](./types.autocastall.md)                       | Create a recursive autocasting version of the given type.                                                                                         |
-| [booleanAutoCaster(input)](./types.booleanautocaster.md)          |                                                                                                                                                   |
-| [checkOneOrMore(arr)](./types.checkoneormore.md)                  | Returns the original array if and only if it has at least one element.                                                                            |
-| [createType(impl, override)](./types.createtype.md)               | Create a Type from the given type-implementation.                                                                                                 |
-| [intersection(args)](./types.intersection.md)                     | Intersect the given types.                                                                                                                        |
-| [isOneOrMore(arr)](./types.isoneormore.md)                        | Type guard for <code>OneOrMore</code>                                                                                                             |
-| [isType(value)](./types.istype.md)                                | Type-guard that asserts that a given value is a Type.                                                                                             |
-| [keyof(args)](./types.keyof.md)                                   |                                                                                                                                                   |
-| [literal(value)](./types.literal.md)                              |                                                                                                                                                   |
-| [numberAutoCaster(input)](./types.numberautocaster.md)            |                                                                                                                                                   |
-| [object(args)](./types.object.md)                                 | Create a type-validator that validates (or parses) an object structure.                                                                           |
-| [partial(args)](./types.partial.md)                               | Create a type-validator that validates (or parses) an object structure with only optional properties.                                             |
-| [pattern(name, regExp, customMessage)](./types.pattern.md)        |                                                                                                                                                   |
-| [printKey(key)](./types.printkey.md)                              | Print a property-key in a JavaScript compatible way.                                                                                              |
-| [printPath(path)](./types.printpath.md)                           | Print a property-path in a "JavaScripty way".                                                                                                     |
-| [printValue(input, budget, visited)](./types.printvalue.md)       | Print an unknown value with a given character budget (default: 50).                                                                               |
-| [record(args)](./types.record.md)                                 | Note: record has strict validation by default, while type does not have strict validation, both are strict in construction though. TODO: document |
-| [reportError_2(root, level, omitInput)](./types.reporterror_2.md) | Creates an human-readable error report of the given failure.                                                                                      |
-| [union(args)](./types.union.md)                                   |                                                                                                                                                   |
-| [valueof(args)](./types.valueof.md)                               |                                                                                                                                                   |
+| Function                                                          | Description                                                                                                                                      |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| [array(args)](./types.array.md)                                   | Create a type that checks whether the input is an array and all elements conform to the given <code>elementType</code>.                          |
+| [autoCast(type)](./types.autocast.md)                             | Returns the same type, but with an auto-casting default parser installed.                                                                        |
+| [autoCastAll(type)](./types.autocastall.md)                       | Create a recursive autocasting version of the given type.                                                                                        |
+| [booleanAutoCaster(input)](./types.booleanautocaster.md)          |                                                                                                                                                  |
+| [checkOneOrMore(arr)](./types.checkoneormore.md)                  | Returns the original array if and only if it has at least one element.                                                                           |
+| [createType(impl, override)](./types.createtype.md)               | Create a Type from the given type-implementation.                                                                                                |
+| [intersection(args)](./types.intersection.md)                     | Intersect the given types.                                                                                                                       |
+| [isOneOrMore(arr)](./types.isoneormore.md)                        | Type guard for <code>OneOrMore</code>                                                                                                            |
+| [isType(value)](./types.istype.md)                                | Type-guard that asserts that a given value is a Type.                                                                                            |
+| [keyof(args)](./types.keyof.md)                                   |                                                                                                                                                  |
+| [literal(value)](./types.literal.md)                              |                                                                                                                                                  |
+| [numberAutoCaster(input)](./types.numberautocaster.md)            |                                                                                                                                                  |
+| [object(args)](./types.object.md)                                 | Create a type-validator that validates (or parses) an object structure.                                                                          |
+| [partial(args)](./types.partial.md)                               | Create a type-validator that validates (or parses) an object structure with only optional properties.                                            |
+| [pattern(name, regExp, customMessage)](./types.pattern.md)        |                                                                                                                                                  |
+| [printKey(key)](./types.printkey.md)                              | Print a property-key in a JavaScript compatible way.                                                                                             |
+| [printPath(path)](./types.printpath.md)                           | Print a property-path in a "JavaScripty way".                                                                                                    |
+| [printValue(input, budget, visited)](./types.printvalue.md)       | Print an unknown value with a given character budget (default: 50).                                                                              |
+| [record(args)](./types.record.md)                                 | Create a type-validator for dictionary / record objects whose keys conform to <code>keyType</code> and values conform to <code>valueType</code>. |
+| [reportError_2(root, level, omitInput)](./types.reporterror_2.md) | Creates an human-readable error report of the given failure.                                                                                     |
+| [union(args)](./types.union.md)                                   |                                                                                                                                                  |
+| [valueof(args)](./types.valueof.md)                               |                                                                                                                                                  |
 
 ## Interfaces
 
