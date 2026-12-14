@@ -62,49 +62,59 @@ testTypeImpl({
     ],
 });
 
-testTypeImpl({
-    name: 'NonNegativeInt',
-    type: autoCast(int).withConstraint('NonNegativeInt', n => n >= 0),
-    validValues: [0, 1, 10_000],
-    invalidValues: [
-        ['4', 'error in [NonNegativeInt]: expected a number, got a string ("4")'],
-        [-1, 'expected a [NonNegativeInt], got: -1'],
-        [1.5, 'error in [NonNegativeInt]: expected a whole number, got: 1.5'],
-        [-1.5, 'error in [NonNegativeInt]: expected a whole number, got: -1.5'],
-    ],
-    validConversions: [
-        ['0', 0],
-        ['100', 100],
-    ],
-    invalidConversions: [
-        ['-1', 'expected a [NonNegativeInt], got: -1, parsed from: "-1"'],
-        ['1.5', 'error in [NonNegativeInt]: expected a whole number, got: 1.5, parsed from: "1.5"'],
-        ['aa', 'error in parser of [NonNegativeInt]: could not autocast value: "aa"'],
-    ],
+describe('withConstraint', () => {
+    testTypeImpl({
+        name: 'NonNegativeInt',
+        type: autoCast(int).withConstraint('NonNegativeInt', n => n >= 0),
+        validValues: [0, 1, 10_000],
+        invalidValues: [
+            ['4', 'error in [NonNegativeInt]: expected a number, got a string ("4")'],
+            [-1, 'expected a [NonNegativeInt], got: -1'],
+            [1.5, 'error in [NonNegativeInt]: expected a whole number, got: 1.5'],
+            [-1.5, 'error in [NonNegativeInt]: expected a whole number, got: -1.5'],
+        ],
+        validConversions: [
+            ['0', 0],
+            ['100', 100],
+        ],
+        invalidConversions: [
+            ['-1', 'expected a [NonNegativeInt], got: -1, parsed from: "-1"'],
+            ['1.5', 'error in [NonNegativeInt]: expected a whole number, got: 1.5, parsed from: "1.5"'],
+            ['aa', 'error in parser of [NonNegativeInt]: could not autocast value: "aa"'],
+        ],
+    });
 });
 
-testTypeImpl({
-    name: 'NonNegativeInt',
-    type: autoCast(int).withConfig('NonNegativeInt', { min: 0 }),
-    validValues: [0, 1, 10_000],
-    invalidValues: [
-        ['4', 'error in [NonNegativeInt]: expected a number, got a string ("4")'],
-        [-1, 'error in [NonNegativeInt]: expected a non-negative number, got: -1'],
-        [1.5, 'error in [NonNegativeInt]: expected a whole number, got: 1.5'],
-        [
-            -1.5,
-            ['errors in [NonNegativeInt]:', '', '- expected a non-negative number, got: -1.5', '', '- expected a whole number, got: -1.5'],
+describe('withConfig', () => {
+    testTypeImpl({
+        name: 'NonNegativeInt',
+        type: autoCast(int).withConfig('NonNegativeInt', { min: 0 }),
+        validValues: [0, 1, 10_000],
+        invalidValues: [
+            ['4', 'error in [NonNegativeInt]: expected a number, got a string ("4")'],
+            [-1, 'error in [NonNegativeInt]: expected a non-negative number, got: -1'],
+            [1.5, 'error in [NonNegativeInt]: expected a whole number, got: 1.5'],
+            [
+                -1.5,
+                [
+                    'errors in [NonNegativeInt]:',
+                    '',
+                    '- expected a non-negative number, got: -1.5',
+                    '',
+                    '- expected a whole number, got: -1.5',
+                ],
+            ],
         ],
-    ],
-    validConversions: [
-        ['0', 0],
-        ['100', 100],
-    ],
-    invalidConversions: [
-        ['-1', 'error in [NonNegativeInt]: expected a non-negative number, got: -1, parsed from: "-1"'],
-        ['1.5', 'error in [NonNegativeInt]: expected a whole number, got: 1.5, parsed from: "1.5"'],
-        ['aa', 'error in parser of [NonNegativeInt]: could not autocast value: "aa"'],
-    ],
+        validConversions: [
+            ['0', 0],
+            ['100', 100],
+        ],
+        invalidConversions: [
+            ['-1', 'error in [NonNegativeInt]: expected a non-negative number, got: -1, parsed from: "-1"'],
+            ['1.5', 'error in [NonNegativeInt]: expected a whole number, got: 1.5, parsed from: "1.5"'],
+            ['aa', 'error in parser of [NonNegativeInt]: could not autocast value: "aa"'],
+        ],
+    });
 });
 
 testTypeImpl({
@@ -125,44 +135,60 @@ testTypeImpl({
 
 const SimpleDecade = number.withConfig('SimpleDecade', { min: 0, maxExclusive: 100, multipleOf: 10 });
 
-testTypeImpl({
-    name: 'SimpleDecade',
-    type: SimpleDecade,
-    validValues: [0, 10, 50, 90],
-    invalidValues: [
-        [1, 'error in [SimpleDecade]: expected a multiple of 10, got: 1'],
-        [
-            -1,
-            ['errors in [SimpleDecade]:', '', '- expected a non-negative number, got: -1', '', '- expected a multiple of 10, got: -1'],
-            [{ message: 'expected a non-negative number, got: -1' }, { message: 'expected a multiple of 10, got: -1' }],
+describe('default messages', () => {
+    testTypeImpl({
+        name: 'SimpleDecade',
+        type: SimpleDecade,
+        validValues: [0, 10, 50, 90],
+        invalidValues: [
+            [1, 'error in [SimpleDecade]: expected a multiple of 10, got: 1'],
+            [
+                -1,
+                ['errors in [SimpleDecade]:', '', '- expected a non-negative number, got: -1', '', '- expected a multiple of 10, got: -1'],
+                [{ message: 'expected a non-negative number, got: -1' }, { message: 'expected a multiple of 10, got: -1' }],
+            ],
+            [100, 'error in [SimpleDecade]: expected a number less than 100, got: 100'],
+            [
+                101,
+                [
+                    'errors in [SimpleDecade]:',
+                    '',
+                    '- expected a number less than 100, got: 101',
+                    '',
+                    '- expected a multiple of 10, got: 101',
+                ],
+                [{ message: 'expected a number less than 100, got: 101' }, { message: 'expected a multiple of 10, got: 101' }],
+            ],
         ],
-        [100, 'error in [SimpleDecade]: expected a number less than 100, got: 100'],
-        [
-            101,
-            ['errors in [SimpleDecade]:', '', '- expected a number less than 100, got: 101', '', '- expected a multiple of 10, got: 101'],
-            [{ message: 'expected a number less than 100, got: 101' }, { message: 'expected a multiple of 10, got: 101' }],
-        ],
-    ],
+    });
 });
 
-testTypeImpl({
-    name: 'SimpleDecade',
-    type: SimpleDecade.withConfig('SimpleDecade', { customMessage: { multipleOf: '', min: '', max: () => '' } }),
-    validValues: [0, 10, 50, 90],
-    invalidValues: [
-        [1, 'error in [SimpleDecade]: expected a multiple of 10, got: 1'],
-        [
-            -1,
-            ['errors in [SimpleDecade]:', '', '- expected a non-negative number, got: -1', '', '- expected a multiple of 10, got: -1'],
-            [{ message: 'expected a non-negative number, got: -1' }, { message: 'expected a multiple of 10, got: -1' }],
+describe('empty customMessage', () => {
+    testTypeImpl({
+        name: 'SimpleDecade',
+        type: SimpleDecade.withConfig('SimpleDecade', { customMessage: { multipleOf: '', min: '', max: () => '' } }),
+        validValues: [0, 10, 50, 90],
+        invalidValues: [
+            [1, 'error in [SimpleDecade]: expected a multiple of 10, got: 1'],
+            [
+                -1,
+                ['errors in [SimpleDecade]:', '', '- expected a non-negative number, got: -1', '', '- expected a multiple of 10, got: -1'],
+                [{ message: 'expected a non-negative number, got: -1' }, { message: 'expected a multiple of 10, got: -1' }],
+            ],
+            [100, 'error in [SimpleDecade]: expected a number less than 100, got: 100'],
+            [
+                101,
+                [
+                    'errors in [SimpleDecade]:',
+                    '',
+                    '- expected a number less than 100, got: 101',
+                    '',
+                    '- expected a multiple of 10, got: 101',
+                ],
+                [{ message: 'expected a number less than 100, got: 101' }, { message: 'expected a multiple of 10, got: 101' }],
+            ],
         ],
-        [100, 'error in [SimpleDecade]: expected a number less than 100, got: 100'],
-        [
-            101,
-            ['errors in [SimpleDecade]:', '', '- expected a number less than 100, got: 101', '', '- expected a multiple of 10, got: 101'],
-            [{ message: 'expected a number less than 100, got: 101' }, { message: 'expected a multiple of 10, got: 101' }],
-        ],
-    ],
+    });
 });
 
 const Decade = number.withConfig('Decade', {
@@ -240,38 +266,42 @@ testTypeImpl({
     ],
 });
 
-testTypeImpl({
-    name: 'Currency',
-    type: number.withConfig('Currency', { multipleOf: 0.01 }),
-    validValues: [
-        -100.01,
-        0,
-        100,
-        1234567.89,
-        12345678.9,
-        288.33,
-        278.58,
-        4651.36,
-        1000000.33,
-        123456789.2,
-        Number.MAX_SAFE_INTEGER,
-        Number.MAX_VALUE,
-        Number.MAX_VALUE / 10,
-    ],
-    invalidValues: [-100.111, 123456789.012, 0.001, 100.999, 288.333, 278.581, 4651.369, 1000000.335, 123456789.222].map(v => [
-        v,
-        `error in [Currency]: expected a multiple of 0.01, got: ${v}`,
-    ]),
+describe('default multipleOf message', () => {
+    testTypeImpl({
+        name: 'Currency',
+        type: number.withConfig('Currency', { multipleOf: 0.01 }),
+        validValues: [
+            -100.01,
+            0,
+            100,
+            1234567.89,
+            12345678.9,
+            288.33,
+            278.58,
+            4651.36,
+            1000000.33,
+            123456789.2,
+            Number.MAX_SAFE_INTEGER,
+            Number.MAX_VALUE,
+            Number.MAX_VALUE / 10,
+        ],
+        invalidValues: [-100.111, 123456789.012, 0.001, 100.999, 288.333, 278.581, 4651.369, 1000000.335, 123456789.222].map(v => [
+            v,
+            `error in [Currency]: expected a multiple of 0.01, got: ${v}`,
+        ]),
+    });
 });
 
-testTypeImpl({
-    name: 'Currency',
-    type: number.withConfig('Currency', { multipleOf: 0.01, customMessage: { multipleOf: 'use whole cents' } }),
-    validValues: [-100.01, 0, 100, 1000000.33, 123456789.2, Number.MAX_VALUE / 100],
-    invalidValues: [
-        [-100.111, 'error in [Currency]: use whole cents, got: -100.111'],
-        [123456789.012, 'error in [Currency]: use whole cents, got: 123456789.012'],
-    ],
+describe('custom multipleOf message', () => {
+    testTypeImpl({
+        name: 'Currency',
+        type: number.withConfig('Currency', { multipleOf: 0.01, customMessage: { multipleOf: 'use whole cents' } }),
+        validValues: [-100.01, 0, 100, 1000000.33, 123456789.2, Number.MAX_VALUE / 100],
+        invalidValues: [
+            [-100.111, 'error in [Currency]: use whole cents, got: -100.111'],
+            [123456789.012, 'error in [Currency]: use whole cents, got: 123456789.012'],
+        ],
+    });
 });
 
 test.each`
@@ -297,4 +327,26 @@ test.each`
 
 test('no autoCastAll', () => {
     expect(autoCastAll(number)).toBe(autoCast(number));
+});
+
+test('numberAutoCaster handles Object.create(null) and throwing toString safely', () => {
+    const AutoNumber = autoCast(number);
+    expect(() => AutoNumber(Object.create(null))).toThrow('could not autocast value: {}');
+    expect(() =>
+        AutoNumber({
+            toString() {
+                throw new Error('boom');
+            },
+        }),
+    ).toThrow('could not autocast value: [unprintable]');
+});
+
+test('selectBound throws an Error instance', () => {
+    let caught: unknown;
+    try {
+        number.withConfig('base', { min: 1 }).withConfig('sub', { min: 0 });
+    } catch (e) {
+        caught = e;
+    }
+    expect(caught).toBeInstanceOf(Error);
 });

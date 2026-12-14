@@ -1,4 +1,6 @@
+import type { BaseTypeImpl } from '../base-type';
 import type { BasicType, Failure, OneOrMore, Result, ValidationResult } from '../interfaces';
+import { autoCastFailure } from '../symbols';
 
 /**
  * Type guard for `OneOrMore`
@@ -43,4 +45,24 @@ export function isFailure(result: Result<unknown>): result is Failure {
 
 export function basicTypeChecker(expected: BasicType) {
     return (input: unknown): ValidationResult => basicType(input) === expected || { kind: 'invalid basic type', expected };
+}
+
+/** Extract `customValidators` and `typeParser` property descriptors from `type` for forwarding in derived types. */
+export function metadataDescriptors(type: BaseTypeImpl<any, any>): Partial<Record<'typeParser' | 'customValidators', PropertyDescriptor>> {
+    const customValidators = type['customValidators'];
+    const typeParser = type['typeParser'];
+    return {
+        ...(customValidators.length && { customValidators: { configurable: true, value: customValidators } }),
+        ...(typeParser && { typeParser: { configurable: true, value: typeParser } }),
+    };
+}
+
+/** Coerce a non-nullish, non-symbol input to string, returning `autoCastFailure` on nullish/symbol/uncoercible objects. */
+export function coerceToString(input: unknown): string | typeof autoCastFailure {
+    if (input == null || typeof input === 'symbol') return autoCastFailure;
+    try {
+        return String(input);
+    } catch {
+        return autoCastFailure;
+    }
 }

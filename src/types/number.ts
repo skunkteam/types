@@ -2,7 +2,7 @@ import big from 'big.js';
 import type { Branded, NumberTypeConfig, The, Type } from '../interfaces';
 import { SimpleType } from '../simple-type';
 import { autoCastFailure } from '../symbols';
-import { evalAdditionalChecks, numberStringify } from '../utils';
+import { coerceToString, evalAdditionalChecks, numberStringify } from '../utils';
 
 export const number: Type<number, NumberTypeConfig> = SimpleType.create<number, NumberTypeConfig>(
     'number',
@@ -58,7 +58,10 @@ export function numberAutoCaster(input: unknown): number | typeof autoCastFailur
     if (typeof input === 'number') {
         nr = input;
     } else {
-        const str = String(input);
+        const str = coerceToString(input);
+        if (str === autoCastFailure) {
+            return autoCastFailure;
+        }
         // Make sure we have at least one "meaningful" character in the string (because whitespaces are converted to `0`, thanks a lot
         // JavaScript: https://tc39.es/ecma262/#sec-tonumber-applied-to-the-string-type). All possible numbers always have at least one
         // of a-z or 0-9 in them (e.g. "Infinity", ".5", "3e15"), so we just need to look for one and let the Number conversion handle
@@ -120,7 +123,9 @@ function selectBound<T extends 'min' | 'max'>(key: T, current: NumberTypeConfig,
         const printKey = (b: NumberTypeConfig) => (b[exclKey] == null ? key : exclKey);
         const updateKey = printKey(update);
         const currentKey = printKey(current);
-        throw `the new bound (${updateKey}: ${updatedPosition}) is outside the existing bound (${currentKey}: ${currentPosition})`;
+        throw new Error(
+            `the new bound (${updateKey}: ${updatedPosition}) is outside the existing bound (${currentKey}: ${currentPosition})`,
+        );
     }
     return onlyTheBound(update);
 }

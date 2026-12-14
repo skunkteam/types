@@ -1,7 +1,7 @@
 import { autoCast, autoCastAll } from '../autocast';
 import type { MessageDetails, The } from '../interfaces';
 import { createExample, defaultUsualSuspects, stripped, testTypeImpl } from '../testutils';
-import { printKey, printValue } from '../utils';
+import { hasOwnProperty, printKey, printValue } from '../utils';
 import { object } from './interface';
 import { keyof } from './keyof';
 import { literal } from './literal';
@@ -9,6 +9,7 @@ import { int, number } from './number';
 import { record } from './record';
 import { string } from './string';
 import { union } from './union';
+import { unknown } from './unknown';
 
 testTypeImpl({ name: 'Record<string, { nested: "object" }>', type: record(string, object({ nested: literal('object') })) });
 testTypeImpl({ name: 'Record<number, { nested: "object" }>', type: record(number, object({ nested: literal('object') }), false) });
@@ -243,4 +244,87 @@ testTypeImpl({
             [{ message: 'key: <a> should have value "aa", got: "aaa"' }, { message: 'key: <b> should have value "bb", got: "bbbb"' }],
         ],
     ],
+});
+
+test('__proto__ key from JSON.parse does not pollute prototype', () => {
+    const Schema = record(string, unknown);
+    const parsed = JSON.parse('{"__proto__":{"admin":true},"a":1}') as Record<string, unknown>;
+
+    const constructed = Schema(parsed);
+    expect(Object.getPrototypeOf(constructed)).toBe(Object.prototype);
+    expect(hasOwnProperty(constructed, '__proto__')).toBeTrue();
+    expect('admin' in constructed).toBeFalse();
+    expect(constructed['__proto__']).toEqual({ admin: true });
+
+    const std = Schema['~standard'].validate(parsed);
+    expect('value' in std && Object.getPrototypeOf(std.value)).toBe(Object.prototype);
+    expect('value' in std && hasOwnProperty(std.value, '__proto__')).toBeTrue();
+    expect('value' in std && 'admin' in std.value).toBeFalse();
+});
+
+test('WrapNumericKeyType handles whitespace, Object.create(null), mode-aware canonicalization, and key collisions', () => {
+    expect(() => NumberRecord({ '   ': 'a' })).toThrow('expected key to be numeric');
+    expect(() => NumberRecord.keyType.construct(Object.create(null))).toThrow('expected a string, got an object ({})');
+
+    // Unbounded numeric keys preserve raw spellings in both check and construct modes (v9-compatible)
+    expect(NumberRecord.is({ '042': 'a' })).toBeTrue();
+    const rawNumeric = { '042': 'a' };
+    expect(NumberRecord.check(rawNumeric)).toBe(rawNumeric);
+    expect(NumberRecord({ '042': 'a' })).toEqual({ '042': 'a' });
+    expect(Object.keys(NumberRecord({ '042': 'a' }))).toEqual(['042']);
+
+    // Parser-transformed numeric keys apply their transformed key in construct mode, not check mode
+    const ParsedNumKey = record(
+        number.withParser(n => Math.abs(n as number)),
+        string,
+    );
+    expect(ParsedNumKey.is({ '-5': 'a' })).toBeTrue();
+    expect(ParsedNumKey({ '-5': 'a' })).toEqual({ '5': 'a' });
+    expect(() => ParsedNumKey({ '-5': 'a', '5': 'b' })).toThrow('key <"-5"> maps to duplicate key <"5">');
+
+    // Enumerable numeric literal keys reject non-canonical spellings in check mode and canonicalize in construct mode
+    expect(NumberLiteralUnionRecord.is({ 42: 'the answer', 3.14: 'pi' })).toBeTrue();
+    expect(NumberLiteralUnionRecord.is({ '042': 'the answer', '3.14': 'pi' })).toBeFalse();
+    expect(() => NumberLiteralUnionRecord.check({ '042': 'the answer', '3.14': 'pi' })).toThrow(
+        'key <"042"> is invalid: expected one of the literals "42" or "3.14", got: "042"',
+    );
+    const SingleNumLiteralRecord = record(literal(42), string);
+    expect(SingleNumLiteralRecord.is({ '042': 'a' })).toBeFalse();
+    expect(() => SingleNumLiteralRecord.check({ '042': 'a' })).toThrow('key <"042"> is invalid: expected the literal "42", got: "042"');
+    expect(SingleNumLiteralRecord({ '042': 'a' })).toEqual({ 42: 'a' });
+    expect(NumberLiteralUnionRecord({ '042': 'the answer', '3.14': 'pi' })).toEqual({ 42: 'the answer', 3.14: 'pi' });
+
+    // Colliding keys in construct mode never silently overwrite regardless of insertion order
+    expect(() => NumberLiteralUnionRecord(JSON.parse('{"042":"shadow","42":"real","3.14":"pi"}'))).toThrow(
+        'key <"042"> maps to duplicate key <"42">',
+    );
+    expect(() => NumberLiteralUnionRecord(JSON.parse('{"42":"real","042":"shadow","3.14":"pi"}'))).toThrow(
+        'key <"042"> maps to duplicate key <"42">',
+    );
+
+    const LowerKeyRecord = record(
+        string.withParser(s => String(s).toLowerCase()),
+        number,
+    );
+    expect(LowerKeyRecord.is({ a: 1, A: 2 })).toBeTrue();
+    expect(() => LowerKeyRecord({ a: 1, A: 2 })).toThrow('key <A> maps to duplicate key <a>');
+    expect(() => LowerKeyRecord({ A: 1, a: 2 })).toThrow('duplicate key <a>');
+    expect(() => LowerKeyRecord(JSON.parse('{"__PROTO__":1,"__proto__":2}'))).toThrow('duplicate key <__proto__>');
+});
+
+test('non-strict record skips valueType validation for invalid keys and stringifies with commas', () => {
+    const spy = jest.fn((v: unknown) => v);
+    const NonStrict = record('NonStrict', keyof({ a: 1, b: 2 }), number.withParser(spy), false);
+    expect(NonStrict({ a: 1, b: 2, ignored: 'nope' })).toEqual({ a: 1, b: 2 });
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(NonStrict.stringify({ a: 1, b: 2, ignored: 'nope' } as unknown as { a: number; b: number })).toBe('{"a":1,"b":2}');
+});
+
+test('autoCastAll preserves customValidators and typeParser on RecordType', () => {
+    const Constrained = autoCastAll(record(string, number).withConstraint('NonEmptyRecord', r => Object.keys(r).length > 0));
+    expect(Constrained({ a: '5' })).toEqual({ a: 5 });
+    expect(() => Constrained({})).toThrow('expected an [AutoCastAll<NonEmptyRecord>]');
+
+    const Defaulted = autoCastAll(record(string, number).withDefault({ a: '5' as unknown as number }));
+    expect(Defaulted(undefined)).toEqual({ a: 5 });
 });

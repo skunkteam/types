@@ -1,7 +1,17 @@
-import { autoCastAll } from '../autocast';
+import { autoCastAll, wrapAutoCastAll } from '../autocast';
 import { BaseTypeImpl, createType } from '../base-type';
 import type { MessageDetails, Result, TypeImpl, ValidationOptions, Visitor } from '../interfaces';
-import { decodeOptionalName, define, prependPathToDetails, stringStringify, wrapperName } from '../utils';
+import {
+    decodeOptionalName,
+    define,
+    hasOwnProperty,
+    isSingle,
+    prependPathToDetails,
+    printKey,
+    setOwnProperty,
+    stringStringify,
+    wrapperName,
+} from '../utils';
 import { unknownRecord } from './unknown';
 
 /**
@@ -44,16 +54,27 @@ export class RecordType<
         const missingKeys = this.keyType.enumerableLiteralDomain && new Set(this.keyType.enumerableLiteralDomain);
         for (const [key, value] of Object.entries(input)) {
             const keyResult = this.keyType.validate(key, options);
-            const valueResult = this.valueType.validate(value, options);
             if (!keyResult.ok) {
                 this.strict && details.push({ kind: 'invalid key', property: key, failure: keyResult });
                 continue;
             }
+            const valueResult = this.valueType.validate(value, options);
             missingKeys?.delete(keyResult.value);
             if (!valueResult.ok) {
                 details.push(...prependPathToDetails(valueResult, key));
             } else if (constructResult) {
-                constructResult[keyResult.value] = valueResult.value;
+                if (hasOwnProperty(constructResult, keyResult.value)) {
+                    const targetKey = String(keyResult.value);
+                    details.push({
+                        kind: 'custom message',
+                        message:
+                            targetKey === key
+                                ? `duplicate key <${printKey(key)}>`
+                                : `key <${printKey(key)}> maps to duplicate key <${printKey(targetKey)}>`,
+                    });
+                } else {
+                    setOwnProperty(constructResult, keyResult.value, valueResult.value);
+                }
             }
         }
         if (missingKeys?.size) {
@@ -81,7 +102,7 @@ export class RecordType<
                     return propString && `${stringStringify(key)}:${propString}`;
                 })
                 .filter(Boolean)
-                .toString() +
+                .join(',') +
             '}'
         );
     }
@@ -96,12 +117,20 @@ define(
     function (this: RecordType<BaseTypeImpl<number | string>, number | string, BaseTypeImpl<any>, any, Record<number | string, any>>) {
         const { keyType, valueType, strict } = this;
         const name = wrapperName(this, 'AutoCastAll');
-        return createType(new RecordType(autoCastAll(keyType), autoCastAll(valueType), name, strict));
+        return wrapAutoCastAll(this, new RecordType(autoCastAll(keyType), autoCastAll(valueType), name, strict));
     },
 );
 
 /**
- * Note: record has strict validation by default, while type does not have strict validation, both are strict in construction though. TODO: document
+ * Create a type-validator for dictionary / record objects whose keys conform to `keyType` and values conform to `valueType`.
+ *
+ * @remarks
+ * Unlike {@link object}, `record` validates all keys strictly by default (`strict = true`), rejecting objects that contain keys not matching
+ * `keyType`. When `strict` is `false`, invalid keys are ignored during validation and omitted in `'construct'` mode (and during
+ * serialization), while still requiring every key in `keyType.enumerableLiteralDomain` (if defined) to be present. Numeric key types
+ * (`basicType === 'number'`) are automatically wrapped to validate stringified numeric keys.
+ *
+ * @param args - optional name, key type, value type, and optional `strict` flag (defaults to `true`)
  */
 export function record<KeyType extends number | string, ValueType>(
     ...args:
@@ -129,12 +158,28 @@ class WrapNumericKeyType<ResultType> extends BaseTypeImpl<ResultType> {
         this.innerType.enumerableLiteralDomain && [...this.innerType.enumerableLiteralDomain].map(String);
 
     protected typeValidator(input: unknown, options: ValidationOptions): Result<ResultType> {
-        const number = input === '' ? NaN : +String(input);
+        if (typeof input !== 'string') {
+            return this.createResult(input, undefined, { kind: 'invalid basic type', expected: 'string' });
+        }
+        const number = !input.trim() ? NaN : +input;
         if (Number.isNaN(number)) {
             return this.createResult(input, undefined, `expected key to be numeric (because the key-type is: ${this.name})`);
         }
         const innerResult = this.innerType.validate(number, options);
-        return this.createResult(input, String(input), innerResult.ok || innerResult.details);
+        if (!innerResult.ok) {
+            return this.createResult(input, undefined, innerResult.details);
+        }
+        const canonical = String(innerResult.value);
+        if (options.mode === 'check') {
+            if (this.enumerableLiteralDomain && canonical !== input) {
+                return this.createResult(input, undefined, {
+                    kind: 'invalid literal',
+                    expected: isSingle(this.enumerableLiteralDomain) ? this.enumerableLiteralDomain[0] : this.enumerableLiteralDomain,
+                });
+            }
+            return this.createResult(input, input, true);
+        }
+        return this.createResult(input, this.enumerableLiteralDomain || innerResult.value !== number ? canonical : input, true);
     }
 
     accept<R>(visitor: Visitor<R>): R {

@@ -1,15 +1,14 @@
-import { autoCast, autoCastAll } from '../autocast';
+import { autoCastAll, wrapAutoCastAll } from '../autocast';
 import { BaseTypeImpl, createType } from '../base-type';
-import type { ArrayTypeConfig, Result, TypeImpl, TypeOf, ValidationOptions, Visitor } from '../interfaces';
+import type { ArrayTypeConfig, MessageDetails, Result, TypeImpl, TypeOf, ValidationOptions, Visitor } from '../interfaces';
 import {
     castArray,
     decodeOptionalName,
     define,
     evalAdditionalChecks,
-    isFailure,
     isValidIdentifier,
-    partition,
     prependPathToDetails,
+    wrapperName,
 } from '../utils';
 import { unknownArray } from './unknown';
 
@@ -46,16 +45,20 @@ export class ArrayType<ElementType extends BaseTypeImpl<Element>, Element, Resul
         }
 
         // Do all elements satisfy the element-type?
-        const innerResults = input.map((element, index): Result<Element> => {
-            const innerResult = this.elementType.validate(element, options);
-            return innerResult.ok ? innerResult : { ...innerResult, details: prependPathToDetails(innerResult, index) };
-        });
-        const [failures, validResults] = partition(innerResults, isFailure);
+        const failureDetails: (string | MessageDetails)[] = [];
+        const validValues: Element[] | undefined = options.mode === 'construct' ? [] : undefined;
+        for (let index = 0; index < input.length; index++) {
+            const innerResult = this.elementType.validate(input[index], options);
+            if (innerResult.ok) {
+                validValues?.push(innerResult.value);
+            } else {
+                failureDetails.push(...prependPathToDetails(innerResult, index));
+            }
+        }
 
         // Does the array satisfy the min/max-items specs?
         const { maxLength, minLength, customMessage } = this.typeConfig;
-        const failureDetails = [
-            ...failures.flatMap(f => f.details),
+        failureDetails.push(
             ...evalAdditionalChecks(
                 {
                     maxLength: maxLength == null || input.length <= maxLength,
@@ -65,13 +68,9 @@ export class ArrayType<ElementType extends BaseTypeImpl<Element>, Element, Resul
                 input,
                 violation => ({ kind: 'length out of range', violation, config: this.typeConfig }),
             ),
-        ];
-
-        return this.createResult(
-            input,
-            !failureDetails.length && options.mode === 'construct' ? validResults.map(r => r.value) : input,
-            failureDetails,
         );
+
+        return this.createResult(input, !failureDetails.length && validValues ? validValues : input, failureDetails);
     }
 
     /** {@inheritdoc BaseTypeImpl.accept} */
@@ -82,7 +81,11 @@ export class ArrayType<ElementType extends BaseTypeImpl<Element>, Element, Resul
     /** {@inheritdoc BaseTypeImpl.maybeStringify} */
     override maybeStringify(value: ResultType): string {
         const { elementType } = this;
-        return `[${value.map(el => elementType.maybeStringify(el) ?? 'null').toString()}]`;
+        const parts: string[] = [];
+        for (let i = 0; i < value.length; i++) {
+            parts.push(elementType.maybeStringify(value[i] as Element) ?? 'null');
+        }
+        return `[${parts.join(',')}]`;
     }
 }
 define(ArrayType, 'autoCaster', castArray);
@@ -91,7 +94,8 @@ define(ArrayType, 'basicType', 'array');
 // Defined outside class definition, because TypeScript somehow ends up in a wild-typings-goose-chase that takes
 // up to a minute or more. We have to make sure consuming libs don't have to pay this penalty ever.
 define(ArrayType, 'createAutoCastAllType', function (this: ArrayType<BaseTypeImpl<any>, any, any[]>) {
-    return createType(autoCast(new ArrayType(autoCastAll(this.elementType), this.typeConfig, this.isDefaultName ? undefined : this.name)));
+    const name = this.typeParser ? wrapperName(this, 'AutoCastAll') : this.isDefaultName ? undefined : this.name;
+    return wrapAutoCastAll(this, new ArrayType(autoCastAll(this.elementType), this.typeConfig, name));
 });
 
 /**

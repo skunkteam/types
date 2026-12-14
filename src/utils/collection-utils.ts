@@ -26,12 +26,17 @@ export function decodeOptionalOptions<Options extends { name?: string | null }, 
 }
 
 export function partition<Base, Filtered extends Base>(
-    array: Base[],
+    array: readonly Base[],
     filter: (value: Base) => value is Filtered,
 ): [Filtered[], Exclude<Base, Filtered>[]];
-export function partition<Base>(array: Base[], filter: (value: Base) => boolean): [Base[], Base[]];
-export function partition<T>(array: T[], filter: (value: T) => boolean): [T[], T[]] {
-    return [remove(array, filter), array];
+export function partition<Base>(array: readonly Base[], filter: (value: Base) => boolean): [Base[], Base[]];
+export function partition<T>(array: readonly T[], filter: (value: T) => boolean): [T[], T[]] {
+    const matched: T[] = [];
+    const rest: T[] = [];
+    for (const element of array) {
+        (filter(element) ? matched : rest).push(element);
+    }
+    return [matched, rest];
 }
 
 export function remove<Base, Filtered extends Base>(array: Base[], filter: (value: Base) => value is Filtered): Filtered[];
@@ -51,10 +56,29 @@ export function remove<T>(array: T[], filter: (value: T) => boolean): T[] {
     return result;
 }
 
+/** Define or assign an own enumerable data property safely without triggering `Object.prototype.__proto__` setter. */
+export function setOwnProperty(target: object, key: PropertyKey, value: unknown): void {
+    if (key === '__proto__') {
+        Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true });
+    } else {
+        (target as Record<PropertyKey, unknown>)[key] = value;
+    }
+}
+
+/** Copy own enumerable string properties from `sources` into `target` safely (preserving `'__proto__'` as an own property). */
+export function assignOwnProperties<T extends Record<PropertyKey, unknown>>(target: T, ...sources: object[]): T {
+    for (const source of sources) {
+        for (const key of Object.keys(source)) {
+            setOwnProperty(target, key, (source as Record<string, unknown>)[key]);
+        }
+    }
+    return target;
+}
+
 export function transpose<T extends Record<string, string>>(obj: T): Transposed<T> {
     const result = {} as Transposed<T>;
     for (const [key, value] of Object.entries(obj)) {
-        result[value as T[keyof T]] = key;
+        setOwnProperty(result, value, key);
     }
     return result;
 }

@@ -124,7 +124,7 @@ export abstract class BaseTypeImpl<ResultType, TypeConfig = unknown>
         autoCastAll?: BaseTypeImpl<ResultType, TypeConfig>;
         boundCheck?: BaseTypeImpl<ResultType, TypeConfig>['check'];
         boundIs?: BaseTypeImpl<ResultType, TypeConfig>['is'];
-        standardSchema?: StandardSchemaV1.Props<ResultType>;
+        standardSchema?: StandardSchemaV1.Props<unknown, ResultType>;
     } = {};
 
     protected createAutoCastAllType(): Type<ResultType> {
@@ -240,6 +240,9 @@ export abstract class BaseTypeImpl<ResultType, TypeConfig = unknown>
         // Preventing circular problems is only relevant on object values...
         const valueMap = typeof input === 'object' && input ? getVisitedMap(this, options) : undefined;
         const previousResult = valueMap?.get(input);
+        if (previousResult === IN_PROGRESS) {
+            return this.createResult(input, undefined, 'circular reference detected');
+        }
         if (previousResult) return previousResult;
 
         let value = input;
@@ -250,18 +253,24 @@ export abstract class BaseTypeImpl<ResultType, TypeConfig = unknown>
             }
             value = constructorResult.value;
         }
-        let result = this.typeValidator(value, options);
-        for (const customValidator of this.customValidators) {
-            if (!result.ok) break;
-            const resultValue = result.value;
-            const tryResult = ValidationError.try({ type: this, input }, () => customValidator(resultValue, options));
-            result = tryResult.ok ? this.createResult(resultValue, resultValue, tryResult.value) : tryResult;
+        valueMap?.set(input, IN_PROGRESS);
+        try {
+            let result = this.typeValidator(value, options);
+            for (const customValidator of this.customValidators) {
+                if (!result.ok) break;
+                const resultValue = result.value;
+                const tryResult = ValidationError.try({ type: this, input: resultValue }, () => customValidator(resultValue, options));
+                result = tryResult.ok ? this.createResult(resultValue, resultValue, tryResult.value) : tryResult;
+            }
+            if (this.typeParser && options.mode === 'construct') {
+                result = addParserInputToResult(result, input);
+            }
+            valueMap?.set(input, result);
+            return result;
+        } catch (error) {
+            valueMap?.delete(input);
+            throw error;
         }
-        if (this.typeParser && options.mode === 'construct') {
-            result = addParserInputToResult(result, input);
-        }
-        valueMap?.set(input, result);
-        return result;
     }
 
     /**
@@ -282,7 +291,7 @@ export abstract class BaseTypeImpl<ResultType, TypeConfig = unknown>
      * @param name - the new name to use in error messages
      */
     withName(name: string): this {
-        return createType(this, { name: { configurable: true, value: name } });
+        return createWithOverrides(this, nameDescriptors(name));
     }
 
     /**
@@ -294,7 +303,7 @@ export abstract class BaseTypeImpl<ResultType, TypeConfig = unknown>
      * @param name - the new name to use in error messages
      */
     withBrand<const BrandName extends string>(name: BrandName): Type<Branded<ResultType, BrandName>, TypeConfig> {
-        return createType(branded<ResultType, BrandName, TypeConfig>(this), { name: { configurable: true, value: name } });
+        return createWithOverrides(branded<ResultType, BrandName, TypeConfig>(this), nameDescriptors(name));
     }
 
     /**
@@ -307,8 +316,8 @@ export abstract class BaseTypeImpl<ResultType, TypeConfig = unknown>
      * @param newConfig - the new type-specific config that further restricts the accepted values
      */
     withConfig<const BrandName extends string>(name: BrandName, newConfig: TypeConfig): Type<Branded<ResultType, BrandName>, TypeConfig> {
-        return createType(branded<ResultType, BrandName, TypeConfig>(this), {
-            name: { configurable: true, value: name },
+        return createWithOverrides(branded<ResultType, BrandName, TypeConfig>(this), {
+            ...nameDescriptors(name),
             typeConfig: { configurable: true, value: this.combineConfig(this.typeConfig, newConfig) },
         });
     }
@@ -349,19 +358,19 @@ export abstract class BaseTypeImpl<ResultType, TypeConfig = unknown>
             | [options: ParserOptions, newConstructor: (i: unknown) => unknown]
     ): this {
         const [{ name, chain }, constructor] = decodeOptionalOptions<ParserOptions, (i: unknown) => unknown>(args);
-        const parentParser = chain && this.typeParser?.bind(this);
-        const type = createType(this, {
-            ...(name && { name: { configurable: true, value: name } }),
+        // eslint-disable-next-line @typescript-eslint/unbound-method
+        const parentParser = chain ? (name ? this.typeParser?.bind(this) : this.typeParser) : undefined;
+        return createWithOverrides(this, {
+            ...(name && nameDescriptors(name)),
             typeParser: {
                 configurable: true,
-                value: (input: unknown, options: ValidationOptions) => {
-                    const result = ValidationError.try({ type, input }, () => constructor(input));
+                value(this: BaseTypeImpl<ResultType, TypeConfig>, input: unknown, options: ValidationOptions) {
+                    const result = ValidationError.try({ type: this, input }, () => constructor(input));
                     if (!result.ok || !parentParser) return result;
-                    return addParserInputToResult(parentParser(result.value, options), input);
+                    return addParserInputToResult(parentParser.call(this, result.value, options), input);
                 },
             },
         });
-        return type;
     }
 
     /**
@@ -393,7 +402,10 @@ export abstract class BaseTypeImpl<ResultType, TypeConfig = unknown>
         // default to the message "additional validation failed", this differs from `withConstraint` where we don't fall back to a default
         // message. This results in subtly different error messages. Using `withValidation` the error message will be something like:
         // "[BaseType]: additional validation failed", while `withConstraint` will result in "expected a [NewTypeName], got: ...".
-        const validator: Validator<ResultType> = (input, options) => validation(input, options) || 'additional validation failed';
+        const validator: Validator<ResultType> = (input, options) => {
+            const res = validation(input, options);
+            return res === false ? 'additional validation failed' : res;
+        };
         return createType(this, { customValidators: { configurable: true, value: [...this.customValidators, validator] } });
     }
 
@@ -410,8 +422,8 @@ export abstract class BaseTypeImpl<ResultType, TypeConfig = unknown>
         name: BrandName,
         constraint: Validator<ResultType>,
     ): Type<Branded<ResultType, BrandName>, TypeConfig> {
-        return createType(branded<ResultType, BrandName, TypeConfig>(this), {
-            name: { configurable: true, value: name },
+        return createWithOverrides(branded<ResultType, BrandName, TypeConfig>(this), {
+            ...nameDescriptors(name),
             customValidators: { configurable: true, value: [...this.customValidators, constraint] },
         });
     }
@@ -537,6 +549,7 @@ export abstract class BaseTypeImpl<ResultType, TypeConfig = unknown>
 }
 Object.defineProperties(BaseTypeImpl.prototype, {
     ...Object.getOwnPropertyDescriptors(Function.prototype),
+    constructor: { value: BaseTypeImpl, configurable: true, writable: true },
     name: { value: BaseTypeImpl.name, configurable: true, writable: true },
 });
 
@@ -614,12 +627,40 @@ function branded<ResultType, BrandName extends string, TypeConfig>(
     return type as unknown as BaseTypeImpl<Branded<ResultType, BrandName>, TypeConfig>;
 }
 
-function getVisitedMap<ResultType>(me: BaseTypeImpl<ResultType, any>, options: ValidationOptions): Map<unknown, Result<ResultType>> {
-    const visited = (options.visited ??= new Map<unknown, Map<unknown, Result<unknown>>>());
+type CreateTypeOverride = Parameters<typeof createType>[1] & { isDefaultName?: PropertyDescriptor };
+
+function createWithOverrides<Impl extends BaseTypeImpl<any, any>>(impl: Impl, override: CreateTypeOverride): TypeImpl<Impl> {
+    return createType(impl, override as Parameters<typeof createType>[1]);
+}
+
+function nameDescriptors(name: string): { name: PropertyDescriptor; isDefaultName: PropertyDescriptor } {
+    return {
+        name: { configurable: true, value: name },
+        isDefaultName: { configurable: true, value: false },
+    };
+}
+
+const IN_PROGRESS = Symbol('IN_PROGRESS');
+const checkModeVisitedMaps = new WeakMap<NonNullable<ValidationOptions['visited']>, NonNullable<ValidationOptions['visited']>>();
+
+function getVisitedMap<ResultType>(
+    me: BaseTypeImpl<ResultType, any>,
+    options: ValidationOptions,
+): Map<unknown, Result<ResultType> | typeof IN_PROGRESS> {
+    const baseVisited = (options.visited ??= new Map<unknown, Map<unknown, Result<unknown>>>());
+    let visited = baseVisited;
+    if (options.mode === 'check') {
+        let checkVisited = checkModeVisitedMaps.get(baseVisited);
+        if (!checkVisited) {
+            checkVisited = new Map();
+            checkModeVisitedMaps.set(baseVisited, checkVisited);
+        }
+        visited = checkVisited;
+    }
     let valueMap = visited.get(me);
     if (!valueMap) {
         valueMap = new Map();
         visited.set(me, valueMap);
     }
-    return valueMap as Map<unknown, Result<ResultType>>;
+    return valueMap as Map<unknown, Result<ResultType> | typeof IN_PROGRESS>;
 }

@@ -29,21 +29,27 @@ export function printValue(input: unknown, budget = 50, visited: Set<unknown> = 
                 return '[circular]';
             }
             visited.add(input);
-            if (Array.isArray(input)) {
-                return isOneOrMore(input)
-                    ? `[${truncateArray(input, budget - 2, (element, remaining) => printValue(element, remaining, visited))}]`
-                    : '[]';
+            try {
+                if (Array.isArray(input)) {
+                    return isOneOrMore(input)
+                        ? `[${truncateArray(input, budget - 2, (element, remaining) => printValue(element, remaining, visited))}]`
+                        : '[]';
+                }
+                if (typeof input.toString !== 'function' || input.toString === Object.prototype.toString) {
+                    const entries = Object.entries(input);
+                    return isOneOrMore(entries)
+                        ? `{ ${truncateArray(entries, budget - 4, ([key, value], remaining) => {
+                              const printedKey = printKey(key);
+                              return `${printedKey}: ${printValue(value, remaining - printedKey.length - 2, visited)}`;
+                          })} }`
+                        : '{}';
+                }
+                return printValue(String(input), budget, visited);
+            } catch {
+                return '[unprintable]';
+            } finally {
+                visited.delete(input);
             }
-            if (typeof input.toString !== 'function' || input.toString === Object.prototype.toString) {
-                const entries = Object.entries(input);
-                return isOneOrMore(entries)
-                    ? `{ ${truncateArray(entries, budget - 4, ([key, value], remaining) => {
-                          const printedKey = printKey(key);
-                          return `${printedKey}: ${printValue(value, remaining - printedKey.length - 2, visited)}`;
-                      })} }`
-                    : '{}';
-            }
-            return printValue(String(input), budget, visited);
     }
 }
 
@@ -59,12 +65,11 @@ function truncateArray<T>(arr: OneOrMore<T>, budget: number, printer: (element: 
     if (budget <= 0) {
         return '..';
     }
-    const [first, ...rest] = arr;
-    let result = printer(first, budget);
-    for (const element of rest) {
+    let result = printer(arr[0], budget);
+    for (let i = 1; i < arr.length; i++) {
         const remaining = budget - result.length;
         if (remaining > 5) {
-            result += `, ${printer(element, remaining)}`;
+            result += `, ${printer(arr[i] as T, remaining)}`;
         } else {
             result += ', ..';
             break;
@@ -251,6 +256,7 @@ function evalBrackets(chars: PeekableIterator<string>, allowedSeparators: ('|' |
                         foundSeparator ||= allowedSeparators.includes(chars.current);
                     } while (chars.next && '|& '.includes(chars.next) && chars.advance());
                     if (!foundSeparator) return false;
+                    hasBracketGroup = false;
                 }
                 break;
             default:

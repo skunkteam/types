@@ -1,6 +1,6 @@
 import { BaseTypeImpl, createType } from '../base-type';
 import type { Result, Transposed, TypeImpl, Visitor } from '../interfaces';
-import { decodeOptionalName, define, hasOwnProperty, stringStringify, transpose } from '../utils';
+import { coerceToString, decodeOptionalName, define, hasOwnProperty, stringStringify, transpose } from '../utils';
 
 /**
  * The implementation behind types created with {@link keyof} and {@link valueof}.
@@ -43,7 +43,7 @@ export class KeyofType<T extends Record<string, unknown>, ResultType extends key
         return visitor.visitKeyofType(this);
     }
 }
-define(KeyofType, 'autoCaster', String);
+define(KeyofType, 'autoCaster', coerceToString);
 define(KeyofType, 'basicType', 'string');
 
 export function keyof<T extends Record<string, unknown>>(...args: [name: string, keys: T] | [keys: T]): TypeImpl<KeyofType<T>> {

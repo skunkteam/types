@@ -1,4 +1,4 @@
-export * from './autocast';
+export { autoCast, autoCastAll } from './autocast';
 export * from './base-type';
 export { reportError } from './error-reporter';
 export * from './interfaces';

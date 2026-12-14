@@ -10,6 +10,7 @@ import { number } from './number';
 import { string } from './string';
 import { union } from './union';
 import { unknownRecord } from './unknown';
+import { hasOwnProperty } from '../utils';
 
 testTypeImpl({
     name: 'number | null',
@@ -37,8 +38,9 @@ const StrangeNumberUnion = union('StrangeNumberUnion', [
     }),
 ]);
 
-// No autoCast feature
-expect(autoCast(StrangeNumberUnion)).toBe(StrangeNumberUnion);
+test('no autoCast', () => {
+    expect(autoCast(StrangeNumberUnion)).toBe(StrangeNumberUnion);
+});
 
 testTypeImpl({
     name: 'AutoCastAll<StrangeNumberUnion>',
@@ -536,4 +538,114 @@ test('equivalence between `union()` and `.or()`', () => {
     expectTypeOf(BrandedUnion.literal('A')).toEqualTypeOf<BrandedOr2>();
     // Unbranded literal not assignable to branded literal union type
     expectTypeOf('B').not.toMatchTypeOf<BrandedOr1>();
+});
+
+describe('UnionType flattening, autoCastAll, propsInfo, and discriminators', () => {
+    test('does not flatten unions that have customValidators or typeParser, and flattens multi-level unguarded unions', () => {
+        const Constrained = string
+            .or(number)
+            .withConstraint('NonEmpty', v => v !== '')
+            .or(boolean);
+        expect(Constrained.is('')).toBeFalse();
+        expect(() => Constrained('')).toThrow();
+        expect(Constrained('ok')).toBe('ok');
+        expect(Constrained(true)).toBe(true);
+
+        const Defaulted = string.or(number).withDefault('fallback').or(boolean);
+        expect(Defaulted(undefined)).toBe('fallback');
+        expect(Defaulted(42)).toBe(42);
+        expect(Defaulted(false)).toBe(false);
+
+        const MultiLevel = union([string.or(number).or(boolean), nullType]);
+        expect(MultiLevel.collapsedTypes).toHaveLength(4);
+    });
+
+    test('nested discriminated union flattening avoids duplicate branch evaluation', () => {
+        const U1 = union([object({ tag: literal('a'), a: string }), object({ tag: literal('b'), b: number })]);
+        const U2 = union([U1, object({ tag: literal('c'), c: boolean })]);
+
+        expect(U2.possibleDiscriminators).toHaveLength(1);
+        expect(U2.possibleDiscriminators[0]?.mapping).toHaveLength(3);
+
+        expect(() => U2({ tag: 'b', b: 'wrong' })).toThrow(
+            'in union element [{ tag: "b", b: number }] at <b>: expected a number, got a string ("wrong")\n' +
+                '  • disregarded 2 union-subtypes due to a mismatch in values of discriminator <tag>',
+        );
+    });
+
+    test('required union-typed literal field works as union discriminator', () => {
+        const Left = object('Left', { kind: literal('a').or(literal('b')), val: string });
+        const Right = object('Right', { kind: literal('c'), val: number });
+        const Combined = union([Left, Right]);
+
+        expect(Combined.possibleDiscriminators).toEqual([
+            {
+                path: ['kind'],
+                values: ['a', 'b', 'c'],
+                mapping: [
+                    { type: Left, values: ['a', 'b'] },
+                    { type: Right, values: ['c'] },
+                ],
+            },
+        ]);
+        expect(Combined({ kind: 'b', val: 'hi' })).toEqual({ kind: 'b', val: 'hi' });
+        expect(Combined({ kind: 'c', val: 1 })).toEqual({ kind: 'c', val: 1 });
+        expect(() => Combined({ kind: 'd', val: 123 })).toThrow(
+            'error in [Left | Right]: every subtype of union has at least one discriminator mismatch\n' +
+                '  • [Left] requires <kind> to be "a" or "b", got: "d"\n' +
+                '  • [Right] requires <kind> to be "c", got: "d"',
+        );
+        expect(() => Combined({ kind: 'd', val: 123 })).not.toThrow('<val>');
+        expect(Combined.is(Object.create({ kind: 'a', val: 'hi' }))).toBeFalse();
+    });
+
+    test('keyof non-string discriminator mismatch disregards mismatching subtypes', () => {
+        const A = object('A', { kind: keyof({ x: 1, y: 2 }), val: string });
+        const B = object('B', { kind: literal('z'), val: number });
+        const Combined = union([A, B]);
+
+        expect(() => Combined({ kind: 123, val: false })).toThrow(
+            'error in [A | B]: every subtype of union has at least one discriminator mismatch\n' +
+                '  • [A] requires <kind> to be "x" or "y", got: 123\n' +
+                '  • [B] requires <kind> to be "z", got: 123',
+        );
+        expect(() => Combined({ kind: 123, val: false })).not.toThrow('<val>');
+    });
+
+    test('autoCastAll preserves customValidators and typeParser on UnionType', () => {
+        const Constrained = autoCastAll(
+            string
+                .or(number)
+                .withConstraint('NonEmptyUnion', x => x !== '')
+                .withDefault('a'),
+        );
+        expect(Constrained(undefined)).toBe('a');
+        expect(Constrained(123)).toBe('123');
+        expect(() => Constrained('')).toThrow('expected an [AutoCastAll<NonEmptyUnion>]');
+    });
+
+    test('analyzePropsInfo is symmetric and guards Object.prototype and __proto__ keys', () => {
+        const U1 = union([string, object({ a: number })]);
+        const U2 = union([object({ a: number }), string]);
+        expect(U1.propsInfo).toEqual({});
+        expect(U2.propsInfo).toEqual({});
+
+        const ReqOpt = union([object({ a: number }), partial({ a: string })]);
+        const OptReq = union([partial({ a: string }), object({ a: number })]);
+        const ReqReq = union([object({ a: number }), object({ a: string })]);
+        expect(ReqOpt.propsInfo.a.optional).toBeTrue();
+        expect(OptReq.propsInfo.a.optional).toBeTrue();
+        expect(ReqReq.propsInfo.a.optional).toBeFalse();
+
+        const ToStringFirst = union([object({ toString: string }), object({ a: number })]);
+        const ToStringSecond = union([object({ a: number }), object({ toString: string })]);
+        expect(Object.getOwnPropertyDescriptor(ToStringFirst.propsInfo, 'toString')?.value).toMatchObject({ optional: true });
+        expect(ToStringFirst.propsInfo.a.optional).toBeTrue();
+        expect(Object.getOwnPropertyDescriptor(ToStringSecond.propsInfo, 'toString')?.value).toMatchObject({ optional: true });
+        expect(ToStringSecond.propsInfo.a.optional).toBeTrue();
+
+        const WithProto = union([object({ ['__proto__']: string }), object({ ['__proto__']: number })]);
+        expect(hasOwnProperty(WithProto.propsInfo, '__proto__')).toBeTrue();
+        expect(hasOwnProperty(WithProto.props, '__proto__')).toBeTrue();
+    });
 });

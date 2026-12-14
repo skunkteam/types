@@ -1,4 +1,4 @@
-import { autoCastAll } from '../autocast';
+import { autoCastAll, wrapAutoCastAll } from '../autocast';
 import { BaseObjectLikeTypeImpl, BaseTypeImpl, createType } from '../base-type';
 import type {
     BasicType,
@@ -13,7 +13,19 @@ import type {
     ValidationOptions,
     Visitor,
 } from '../interfaces';
-import { an, basicType, bracketsIfNeeded, decodeOptionalName, defaultStringify, define, printPath, wrapperName } from '../utils';
+import {
+    an,
+    assignOwnProperties,
+    basicType,
+    bracketsIfNeeded,
+    decodeOptionalName,
+    defaultStringify,
+    define,
+    hasOwnProperty,
+    printPath,
+    setOwnProperty,
+    wrapperName,
+} from '../utils';
 
 /**
  * The implementation behind types created with {@link union} and {@link BaseTypeImpl.or}.
@@ -40,13 +52,15 @@ export class UnionType<
         this.name = name || types.map(type => bracketsIfNeeded(type.name, '|')).join(' | ');
     }
 
+    readonly collapsedTypes = this.types.flatMap(type =>
+        type instanceof UnionType && !type['customValidators'].length && !type['typeParser'] ? (type.collapsedTypes as Types) : type,
+    ) as Types;
     /** {@inheritdoc BaseObjectLikeTypeImpl.propsInfo} */
     readonly propsInfo = analyzePropsInfo(this.types);
     /** {@inheritdoc BaseObjectLikeTypeImpl.props} */
     readonly props = propsInfoToProps(this.propsInfo);
     /** {@inheritdoc BaseObjectLikeTypeImpl.possibleDiscriminators} */
-    readonly possibleDiscriminators: readonly PossibleDiscriminator[] = analyzePossibleDiscriminators(this.types);
-    readonly collapsedTypes = this.types.flatMap(type => (type instanceof UnionType ? (type.types as Types) : type)) as Types;
+    readonly possibleDiscriminators: readonly PossibleDiscriminator[] = analyzePossibleDiscriminators(this.collapsedTypes);
     /** {@inheritdoc BaseTypeImpl.enumerableLiteralDomain} */
     override readonly enumerableLiteralDomain = analyzeEnumerableLiteralDomain(this.types);
 
@@ -80,8 +94,8 @@ export class UnionType<
         discriminators: for (const { path, mapping } of this.possibleDiscriminators) {
             let value: unknown = input;
             for (const key of path) {
-                if (typeof value !== 'object' || !value) continue discriminators;
-                value = (value as Record<string, unknown>)[key];
+                if (typeof value !== 'object' || !value || !hasOwnProperty(value, key)) continue discriminators;
+                value = value[key];
             }
             // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- mapping is always provided in UnionType
             const found = mapping!.find(m => m.values.includes(value as LiteralValue));
@@ -112,7 +126,7 @@ export class UnionType<
 // up to a minute or more. We have to make sure consuming libs don't have to pay this penalty ever.
 define(UnionType, 'createAutoCastAllType', function (this: UnionType<OneOrMore<BaseTypeImpl<unknown>>, any>) {
     const types = this.types.map(autoCastAll) as OneOrMore<BaseTypeImpl<unknown>>;
-    return createType(new UnionType(types, wrapperName(this, 'AutoCastAll')));
+    return wrapAutoCastAll(this, new UnionType(types, wrapperName(this, 'AutoCastAll')));
 });
 
 export function union<Types extends OneOrMore<BaseTypeImpl<unknown>>>(
@@ -129,18 +143,21 @@ function analyzeBasicType(types: OneOrMore<BaseTypeImpl<unknown>>): BasicType | 
 
 function analyzePropsInfo<Types extends OneOrMore<BaseTypeImpl<unknown> | BaseObjectLikeTypeImpl<unknown>>>(types: Types): PropertiesInfo {
     const [first, ...rest] = types;
-    const result: PropertiesInfo = { ...('propsInfo' in first && first.propsInfo) };
+    if (!('propsInfo' in first)) return {};
+    const result: PropertiesInfo = assignOwnProperties({}, first.propsInfo);
     for (const nextType of rest) {
-        if ('propsInfo' in nextType) {
-            for (const [missingKey, propInfo] of Object.entries(result).filter(([key]) => !(key in nextType.propsInfo))) {
-                propInfo.optional || (result[missingKey] = { ...propInfo, optional: true });
+        if (!('propsInfo' in nextType)) return {};
+        for (const [missingKey, propInfo] of Object.entries(result)) {
+            if (!hasOwnProperty(nextType.propsInfo, missingKey)) {
+                propInfo.optional || setOwnProperty(result, missingKey, { ...propInfo, optional: true });
             }
-            for (const [key, { type }] of Object.entries(nextType.propsInfo)) {
-                const existing = result[key];
-                result[key] = { optional: existing?.optional ?? true, type: existing?.type.or(type) ?? type };
-            }
-        } else {
-            return {};
+        }
+        for (const [key, { type, optional: nextOptional }] of Object.entries(nextType.propsInfo)) {
+            const existing = hasOwnProperty(result, key) ? result[key] : undefined;
+            setOwnProperty(result, key, {
+                optional: (existing?.optional ?? true) || nextOptional,
+                type: existing ? existing.type.or(type) : type,
+            });
         }
     }
     return result;
@@ -182,7 +199,7 @@ function analyzePossibleDiscriminators(
 function propsInfoToProps(propsInfo: PropertiesInfo): Properties {
     const result: Properties = {};
     for (const [key, { type }] of Object.entries(propsInfo)) {
-        result[key] = type;
+        setOwnProperty(result, key, type);
     }
     return result;
 }

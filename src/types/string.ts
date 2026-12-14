@@ -1,6 +1,6 @@
-import { autoCastFailure } from '..';
 import type { Branded, StringTypeConfig, Type } from '../interfaces';
 import { SimpleType } from '../simple-type';
+import { autoCastFailure } from '../symbols';
 import { evalAdditionalChecks, stringStringify } from '../utils';
 
 /**
@@ -12,6 +12,7 @@ export const string: Type<string, StringTypeConfig> = SimpleType.create<string, 
     (input, _, type) => {
         if (typeof input !== 'string') return { kind: 'invalid basic type', expected: 'string' };
         const { maxLength, minLength, pattern, customMessage } = type.typeConfig;
+        if (pattern && (pattern.global || pattern.sticky)) pattern.lastIndex = 0;
         return evalAdditionalChecks(
             {
                 maxLength: maxLength == null || input.length <= maxLength,

@@ -71,6 +71,11 @@ export function testTypeImpl({
             expect(() => createExample(type)).not.toThrow();
         });
 
+        test('standard schema metadata', () => {
+            expect(type['~standard'].version).toBe(1);
+            expect(type['~standard'].vendor).toBe('skunkteam-types');
+        });
+
         expectedBasicType &&
             test(`basicType should be "${expectedBasicType}"`, () => {
                 expect(type.basicType).toBe(expectedBasicType);
@@ -80,6 +85,10 @@ export function testTypeImpl({
             test.each(validValues)('accepts: %p', value => {
                 expect(type.check(value)).toBe(value);
                 expect(type.is(value)).toBeTrue();
+                if (!validConversions) {
+                    const expected = typeof value === 'object' && value && stripped in value ? value[stripped] : value;
+                    expect(standardValidate(type, value)).toEqual({ value: expected });
+                }
             });
 
         validValues &&

@@ -1,4 +1,4 @@
-import { autoCastAll } from '../autocast';
+import { autoCastAll, wrapAutoCastAll } from '../autocast';
 import { BaseObjectLikeTypeImpl, createType, type TypedPropertyInformation } from '../base-type';
 import type {
     MergeIntersection,
@@ -14,14 +14,17 @@ import type {
 } from '../interfaces';
 import type { designType } from '../symbols';
 import {
+    assignOwnProperties,
     bracketsIfNeeded,
     decodeOptionalName,
     defaultObjectRep,
     define,
+    hasOwnProperty,
     humanList,
     interfaceStringify,
     isFailure,
     partition,
+    setOwnProperty,
     wrapperName,
 } from '../utils';
 import { UnionType } from './union';
@@ -55,9 +58,9 @@ export class IntersectionType<Types extends OneOrMore<BaseObjectLikeTypeImpl<unk
 
     // TODO: Support overlapping properties
     /** {@inheritdoc BaseObjectLikeTypeImpl.props} */
-    readonly props = Object.assign({}, ...this.types.map(type => type.props)) as PropertiesOfTypeTuple<Types>;
+    readonly props = assignOwnProperties({}, ...this.types.map(type => type.props)) as PropertiesOfTypeTuple<Types>;
     /** {@inheritdoc BaseObjectLikeTypeImpl.propsInfo} */
-    readonly propsInfo = Object.assign({}, ...this.types.map(type => type.propsInfo)) as PropertiesInfo<PropertiesOfTypeTuple<Types>>;
+    readonly propsInfo = combinePropsInfo(this.types) as PropertiesInfo<PropertiesOfTypeTuple<Types>>;
     readonly combinedName = combinedName(this.types);
     /** {@inheritdoc BaseObjectLikeTypeImpl.possibleDiscriminators} */
     readonly possibleDiscriminators: readonly PossibleDiscriminator[] = this.types
@@ -77,7 +80,7 @@ export class IntersectionType<Types extends OneOrMore<BaseObjectLikeTypeImpl<unk
         return this.createResult(
             input,
             !details.length && options.mode === 'construct'
-                ? (Object.assign({}, ...successes.map(s => s.value)) as Record<string, unknown>)
+                ? assignOwnProperties({}, ...successes.map(s => s.value as Record<string, unknown>))
                 : input,
             details,
         );
@@ -99,7 +102,7 @@ define(IntersectionType, 'basicType', 'object');
 // up to a minute or more. We have to make sure consuming libs don't have to pay this penalty ever.
 define(IntersectionType, 'createAutoCastAllType', function (this: IntersectionType<OneOrMore<BaseObjectLikeTypeImpl<unknown>>>) {
     const types = this.types.map(autoCastAll) as OneOrMore<BaseObjectLikeTypeImpl<unknown>>;
-    return createType(new IntersectionType(types, wrapperName(this, 'AutoCastAll')));
+    return wrapAutoCastAll(this, new IntersectionType(types, wrapperName(this, 'AutoCastAll')));
 });
 
 function checkOverlap(types: OneOrMore<BaseObjectLikeTypeImpl<unknown>>) {
@@ -138,7 +141,7 @@ export function intersection<Types extends OneOrMore<BaseObjectLikeTypeImpl<unkn
 
 function defaultName(types: readonly BaseObjectLikeTypeImpl<unknown>[]): string {
     const [combinableTypes, restTypes] = partition(
-        types.slice(),
+        types,
         type => !(type instanceof UnionType) && type.basicType === 'object' && type.isDefaultName,
     );
     const names = restTypes.map(({ name }) => bracketsIfNeeded(name, '&'));
@@ -149,16 +152,19 @@ function defaultName(types: readonly BaseObjectLikeTypeImpl<unknown>[]): string 
     return names.join(' & ');
 }
 
-function combinedName(types: readonly BaseObjectLikeTypeImpl<unknown>[]) {
+function combinePropsInfo(types: readonly BaseObjectLikeTypeImpl<unknown>[]): PropertiesInfo {
     const collectedProps: PropertiesInfo = {};
     for (const { propsInfo } of types) {
         for (const [key, prop] of Object.entries(propsInfo)) {
-            if (!collectedProps[key] || (collectedProps[key]?.optional && !prop.optional)) {
-                collectedProps[key] = prop;
-            }
+            const existing = hasOwnProperty(collectedProps, key) ? collectedProps[key] : undefined;
+            setOwnProperty(collectedProps, key, existing ? { ...prop, optional: existing.optional && prop.optional } : prop);
         }
     }
-    return defaultObjectRep(collectedProps);
+    return collectedProps;
+}
+
+function combinedName(types: readonly BaseObjectLikeTypeImpl<unknown>[]) {
+    return defaultObjectRep(combinePropsInfo(types));
 }
 
 export type IntersectionOfTypeTuple<Tuple> = Tuple extends [{ readonly [designType]: infer A }]

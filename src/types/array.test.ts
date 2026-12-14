@@ -7,6 +7,7 @@ import { object } from './interface';
 import { undefinedType } from './literal';
 import { number } from './number';
 import { string } from './string';
+import { union } from './union';
 
 testTypeImpl({
     name: 'string[]',
@@ -166,4 +167,38 @@ test('correct inference of arrays of branded types', () => {
     expectTypeOf(MyBrandedTypeArray.literal(['ab'])).toEqualTypeOf<MyBrandedType[]>();
     expectTypeOf([MyBrandedType.literal('ab')]).toEqualTypeOf<MyBrandedTypeArray>();
     expectTypeOf(['ab']).not.toEqualTypeOf<MyBrandedTypeArray>();
+});
+
+test('sparse arrays', () => {
+    const sparse: unknown[] = new Array(2);
+    sparse[1] = 1;
+
+    const NumberArray = array(number);
+    expect(NumberArray.is(sparse)).toBeFalse();
+    expect(() => NumberArray.check(sparse)).toThrow('error in [number[]] at <[0]>: expected a number, got an undefined');
+    expect(() => NumberArray(sparse)).toThrow('error in [number[]] at <[0]>: expected a number, got an undefined');
+
+    const DefaultedArray = array(number.withDefault(0));
+    expect(DefaultedArray(sparse)).toEqual([0, 1]);
+
+    expect(array(undefinedType).stringify(new Array(2))).toBe('[null,null]');
+    expect(array(union([number, undefinedType])).stringify(sparse as (number | undefined)[])).toBe('[null,1]');
+});
+
+test('autoCastAll preserves customValidators and typeParser', () => {
+    const NonEmptyNumbers = autoCastAll(array(number).withConstraint('NonEmptyNumbers', a => a.length > 0));
+    expect(NonEmptyNumbers('1')).toEqual([1]);
+    expect(() => NonEmptyNumbers([])).toThrow('expected an [AutoCast<NonEmptyNumbers>]');
+    expect(() => NonEmptyNumbers(undefined)).toThrow('expected an [AutoCast<NonEmptyNumbers>]');
+
+    const DefaultedNumbers = autoCastAll(array(number).withDefault([42]));
+    expect(DefaultedNumbers(undefined)).toEqual([42]);
+    expect(DefaultedNumbers(['1', '2'])).toEqual([1, 2]);
+
+    const NamedDefaulted = autoCastAll(array('MyArr', number).withDefault([1]));
+    expect(NamedDefaulted.name).toBe('AutoCastAll<MyArr>');
+    expect(NamedDefaulted(undefined)).toEqual([1]);
+    expect(NamedDefaulted(['2', '3'])).toEqual([2, 3]);
+    expect(() => NamedDefaulted(['x'])).toThrow('errors in [AutoCastAll<MyArr>]:');
+    expect(() => NamedDefaulted.check(['x'])).toThrow('error in [AutoCastAll<MyArr>] at <[0]>');
 });
